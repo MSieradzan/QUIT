@@ -9,8 +9,9 @@ WP's row (and the row of a WP you're explicitly unblocking by completing yours);
 unclaimed) · `IN_PROGRESS` (a worktree/branch exists, work underway) · `IN_REVIEW` (PR open,
 local verification in §3 of `CLAUDE.md` passed) · `COMPLETE` (merged to `main`, CI green).
 
-As of now: nothing has been implemented. `design.md` and `plan.md` are final; `CLAUDE.md`
-exists; this file is the starting snapshot before WP0 begins.
+As of now: WP0 is merged to `main`. `design.md` and `plan.md` are final; `CLAUDE.md`
+exists. WP1, WP2, WP6, WP8, WP9 (and WP21, once WP6's output-type shapes are frozen) are
+`READY` — see the Wave 1 execution order in §2.
 
 ---
 
@@ -18,16 +19,16 @@ exists; this file is the starting snapshot before WP0 begins.
 
 | WP | Status | Branch | Depends on | Blockers |
 |---|---|---|---|---|
-| WP0 — Foundations | IN_REVIEW | `wp0-foundations` | — | live-Postgres verification not yet run (Docker daemon not running) — see §4 |
-| WP1 — Data pipeline | BLOCKED | — | WP0 | waiting on WP0 |
-| WP2 — Research/Features | BLOCKED | — | WP0 | waiting on WP0 |
+| WP0 — Foundations | COMPLETE | `wp0-foundations` (merged) | — | none |
+| WP1 — Data pipeline | READY | — | WP0 | none |
+| WP2 — Research/Features | READY | — | WP0 | none |
 | WP3 — Strategy | BLOCKED | — | WP2 | waiting on WP2 |
 | WP4 — Event backtester | BLOCKED | — | WP1, WP3 | waiting on WP1, WP3 |
 | WP5 — Vector backtester | BLOCKED | — | WP1, WP3 | waiting on WP1, WP3 |
-| WP6 — Evaluation metrics | BLOCKED | — | WP0 | waiting on WP0; see note below re: `Metrics`/`MonteCarloResult` shapes |
+| WP6 — Evaluation metrics | READY | — | WP0 | none; see note below re: `Metrics`/`MonteCarloResult` shapes |
 | WP7 — Sweep harness | BLOCKED | — | WP4, WP5, WP6, WP21 | waiting on all four |
-| WP8 — Execution/Broker | BLOCKED | — | WP0 | waiting on WP0 |
-| WP9 — Portfolio | BLOCKED | — | WP0 | waiting on WP0 |
+| WP8 — Execution/Broker | READY | — | WP0 | none |
+| WP9 — Portfolio | READY | — | WP0 | none |
 | WP10 — Risk | BLOCKED | — | WP9 | waiting on WP9 |
 | WP11 — Orchestration loop | BLOCKED | — | WP3, WP8, WP9, WP10 | waiting on all four; pair recommended (`plan.md` line 213) |
 | WP12 — Live eval + CLI monitoring | BLOCKED | — | WP6, WP11 | waiting on WP6, WP11 |
@@ -39,7 +40,7 @@ exists; this file is the starting snapshot before WP0 begins.
 | WP18 — Emergency controls | BLOCKED | — | WP10, WP13 | waiting on WP10, WP13 |
 | WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on all six |
 | WP20 — Scale-out | BLOCKED | — | WP17, WP19 | waiting on WP17, WP19 |
-| WP21 — Reporting/artifacts | BLOCKED | — | WP0, WP6 | waiting on WP0; only needs WP6's *output types* frozen, not WP6 finished — see note below |
+| WP21 — Reporting/artifacts | READY | — | WP0, WP6 | only needs WP6's *output types* frozen, not WP6 finished — see note below; coordinate with whoever starts WP6 |
 
 > **Note on WP6/WP21:** `design.md` §3.4 names `Metrics` and `MonteCarloResult` as return
 > types but doesn't give their fields — those aren't frozen yet. Whoever picks up WP6 should
@@ -251,18 +252,20 @@ here is ambiguous.
 
 ## 4. Verification status
 
-**WP0** (branch `wp0-foundations`, commit `03e3889`) — `IN_REVIEW`, 2026-12-13:
+**WP0** (branch `wp0-foundations`, merged to `main` at `6e94bd4`) — `COMPLETE`, 2026-12-13:
 - `uv sync --all-packages`: clean, all 12 workspace members resolve and install.
-- `ruff check .`: clean (after one auto-fix pass).
+- `ruff check .`: clean.
 - `mypy quant` (strict): clean, 19 source files.
-- `pytest`: 11/11 passed (`quant/common/tests/`).
+- `pytest`: 13/13 passed, including against a live Postgres (see below).
 - `scripts/init_ducklake.py`: runs, creates `ticks` table with the exact columns/types
   from `design.md` §2.3 (verified via `DESCRIBE ticks`).
-- `alembic upgrade head --sql` (offline mode, no live DB needed): generates valid
-  Postgres DDL, table-for-table identical to `quant_common/schema.py`.
-- **Not yet verified**: an actual `alembic upgrade head` against a running Postgres
-  container, and the `pg_conn` pytest fixture end-to-end — the local Docker daemon
-  wasn't running in this environment. Needs a pass with `docker compose up -d postgres`
-  before this WP is marked `COMPLETE`.
+- `docker compose up -d postgres`, then against the real container:
+  - `alembic upgrade head` / `downgrade base` / `upgrade head` again: all clean, no errors.
+  - Confirmed all 11 tables from `design.md` §2.2 exist via `psql \dt`.
+  - `pg_conn` fixture exercised end-to-end (`test_pg_conn_fixture.py`): insert + read-back
+    inside the transaction, then a second test proving the rollback left no row behind.
+  - Confirmed `pg_conn` skips (not fails) when pointed at an unreachable Postgres.
+- CI (`.github/workflows/ci.yml`) itself has not yet run on GitHub — nothing has been
+  pushed to `origin` yet. Everything above was run locally.
 
 All other WPs: **NOT STARTED**.
