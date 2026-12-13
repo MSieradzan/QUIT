@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: quant
+          POSTGRES_PASSWORD: quant
+          POSTGRES_DB: quant
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quant"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://quant:quant@localhost:5432/quant
+      TEST_DATABASE_URL: postgresql+psycopg://quant:quant@localhost:5432/quant_test
+      MLFLOW_TRACKING_URI: file:///tmp/mlruns
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Create quant_test database
+        run: |
+          PGPASSWORD=quant psql -h localhost -U quant -d quant -c "CREATE DATABASE quant_test;"
+
+      - name: Sync workspace
+        run: uv sync --all-packages
+
+      - name: Lint (ruff)
+        run: uv run ruff check .
+
+      - name: Type check (mypy)
+        run: uv run mypy quant
+
+      - name: Test (pytest)
+        run: uv run pytest

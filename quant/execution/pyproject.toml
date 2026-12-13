@@ -1,0 +1,23 @@
+[project]
+name = "quant-execution"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "quant-common",
+    "quant-strategy",
+    "quant-portfolio",
+    "quant-risk",
+]
+
+[tool.uv.sources]
+quant-common = { workspace = true }
+quant-strategy = { workspace = true }
+quant-portfolio = { workspace = true }
+quant-risk = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/quant_execution"]

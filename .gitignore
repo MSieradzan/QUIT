@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# uv
+uv.lock.tmp
+
+# Env files — real secrets never committed, only the .example files are
+.env
+live_algos.env
+
+# Local data
+*.duckdb
+ducklake/
+mlruns/
+mlflow.db
+
+# Node (monitoring/web, Phase 4)
+node_modules/
+dist/
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
