@@ -52,5 +52,10 @@ jobs:
       - name: Type check (mypy)
         run: uv run mypy quant
 
+      - name: Apply migrations (dev + test databases)
+        run: |
+          uv run alembic upgrade head
+          DATABASE_URL="$TEST_DATABASE_URL" uv run alembic upgrade head
+
       - name: Test (pytest)
         run: uv run pytest
