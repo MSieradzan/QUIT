@@ -265,7 +265,10 @@ here is ambiguous.
   - `pg_conn` fixture exercised end-to-end (`test_pg_conn_fixture.py`): insert + read-back
     inside the transaction, then a second test proving the rollback left no row behind.
   - Confirmed `pg_conn` skips (not fails) when pointed at an unreachable Postgres.
-- CI (`.github/workflows/ci.yml`) itself has not yet run on GitHub — nothing has been
-  pushed to `origin` yet. Everything above was run locally.
+- Pushed to `origin/main`. First CI run (`8f3a3d1`'s predecessor) failed: the "Create
+  quant_test database" step only created an empty database — nothing applied the alembic
+  migration to it before pytest ran, so the live `pg_conn` test hit `UndefinedTable`.
+  Reproduced locally, fixed by adding an "Apply migrations" step before the pytest step in
+  `ci.yml`, verified locally, repushed as `8f3a3d1` — **CI is green on `origin/main`.**
 
 All other WPs: **NOT STARTED**.
