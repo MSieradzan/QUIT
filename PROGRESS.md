@@ -18,7 +18,7 @@ exists; this file is the starting snapshot before WP0 begins.
 
 | WP | Status | Branch | Depends on | Blockers |
 |---|---|---|---|---|
-| WP0 — Foundations | IN_PROGRESS | `wp0-foundations` | — | none |
+| WP0 — Foundations | IN_REVIEW | `wp0-foundations` | — | live-Postgres verification not yet run (Docker daemon not running) — see §4 |
 | WP1 — Data pipeline | BLOCKED | — | WP0 | waiting on WP0 |
 | WP2 — Research/Features | BLOCKED | — | WP0 | waiting on WP0 |
 | WP3 — Strategy | BLOCKED | — | WP2 | waiting on WP2 |
@@ -251,5 +251,18 @@ here is ambiguous.
 
 ## 4. Verification status
 
-All WPs: **NOT STARTED**. This section's per-WP rows get filled in (ruff/mypy/pytest result,
-date, branch/commit) as work proceeds — add a line here when a WP moves to `IN_REVIEW`.
+**WP0** (branch `wp0-foundations`, commit `03e3889`) — `IN_REVIEW`, 2026-12-13:
+- `uv sync --all-packages`: clean, all 12 workspace members resolve and install.
+- `ruff check .`: clean (after one auto-fix pass).
+- `mypy quant` (strict): clean, 19 source files.
+- `pytest`: 11/11 passed (`quant/common/tests/`).
+- `scripts/init_ducklake.py`: runs, creates `ticks` table with the exact columns/types
+  from `design.md` §2.3 (verified via `DESCRIBE ticks`).
+- `alembic upgrade head --sql` (offline mode, no live DB needed): generates valid
+  Postgres DDL, table-for-table identical to `quant_common/schema.py`.
+- **Not yet verified**: an actual `alembic upgrade head` against a running Postgres
+  container, and the `pg_conn` pytest fixture end-to-end — the local Docker daemon
+  wasn't running in this environment. Needs a pass with `docker compose up -d postgres`
+  before this WP is marked `COMPLETE`.
+
+All other WPs: **NOT STARTED**.
