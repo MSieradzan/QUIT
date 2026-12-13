@@ -18,7 +18,7 @@ exists; this file is the starting snapshot before WP0 begins.
 
 | WP | Status | Branch | Depends on | Blockers |
 |---|---|---|---|---|
-| WP0 — Foundations | READY | `wp0-foundations` (not yet created) | — | none — about to start |
+| WP0 — Foundations | IN_PROGRESS | `wp0-foundations` | — | none |
 | WP1 — Data pipeline | BLOCKED | — | WP0 | waiting on WP0 |
 | WP2 — Research/Features | BLOCKED | — | WP0 | waiting on WP0 |
 | WP3 — Strategy | BLOCKED | — | WP2 | waiting on WP2 |
