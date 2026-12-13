@@ -1,0 +1,255 @@
+# QUIT — Work Package Progress Tracker
+
+Live tracker for WP0-WP21, as broken down in `design.md` §5/§6. Update this file as part of
+the same PR that changes status — don't let it drift behind the code. Only edit your own
+WP's row (and the row of a WP you're explicitly unblocking by completing yours); see
+`CLAUDE.md` §1 for why.
+
+**Status values:** `BLOCKED` (a dependency isn't ready) · `READY` (dependencies satisfied,
+unclaimed) · `IN_PROGRESS` (a worktree/branch exists, work underway) · `IN_REVIEW` (PR open,
+local verification in §3 of `CLAUDE.md` passed) · `COMPLETE` (merged to `main`, CI green).
+
+As of now: nothing has been implemented. `design.md` and `plan.md` are final; `CLAUDE.md`
+exists; this file is the starting snapshot before WP0 begins.
+
+---
+
+## 1. Status table
+
+| WP | Status | Branch | Depends on | Blockers |
+|---|---|---|---|---|
+| WP0 — Foundations | READY | `wp0-foundations` (not yet created) | — | none — about to start |
+| WP1 — Data pipeline | BLOCKED | — | WP0 | waiting on WP0 |
+| WP2 — Research/Features | BLOCKED | — | WP0 | waiting on WP0 |
+| WP3 — Strategy | BLOCKED | — | WP2 | waiting on WP2 |
+| WP4 — Event backtester | BLOCKED | — | WP1, WP3 | waiting on WP1, WP3 |
+| WP5 — Vector backtester | BLOCKED | — | WP1, WP3 | waiting on WP1, WP3 |
+| WP6 — Evaluation metrics | BLOCKED | — | WP0 | waiting on WP0; see note below re: `Metrics`/`MonteCarloResult` shapes |
+| WP7 — Sweep harness | BLOCKED | — | WP4, WP5, WP6, WP21 | waiting on all four |
+| WP8 — Execution/Broker | BLOCKED | — | WP0 | waiting on WP0 |
+| WP9 — Portfolio | BLOCKED | — | WP0 | waiting on WP0 |
+| WP10 — Risk | BLOCKED | — | WP9 | waiting on WP9 |
+| WP11 — Orchestration loop | BLOCKED | — | WP3, WP8, WP9, WP10 | waiting on all four; pair recommended (`plan.md` line 213) |
+| WP12 — Live eval + CLI monitoring | BLOCKED | — | WP6, WP11 | waiting on WP6, WP11 |
+| WP13 — Symbol mapping + `IBKRBroker` | BLOCKED | — | WP8 | waiting on WP8 |
+| WP14 — Reconciliation | BLOCKED | — | WP13, WP8 | waiting on WP13 |
+| WP15 — Broker fault-tolerance suite | BLOCKED | — | WP13, WP14 | waiting on WP13, WP14 |
+| WP16 — FastAPI backend | BLOCKED | — | WP12, WP21 | waiting on WP12, WP21 |
+| WP17 — React/TS dashboard | BLOCKED | — | WP16 | waiting on WP16 |
+| WP18 — Emergency controls | BLOCKED | — | WP10, WP13 | waiting on WP10, WP13 |
+| WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on all six |
+| WP20 — Scale-out | BLOCKED | — | WP17, WP19 | waiting on WP17, WP19 |
+| WP21 — Reporting/artifacts | BLOCKED | — | WP0, WP6 | waiting on WP0; only needs WP6's *output types* frozen, not WP6 finished — see note below |
+
+> **Note on WP6/WP21:** `design.md` §3.4 names `Metrics` and `MonteCarloResult` as return
+> types but doesn't give their fields — those aren't frozen yet. Whoever picks up WP6 should
+> nail down those two dataclasses' fields first (before the rest of WP6's implementation) and
+> land them in `common/` or `evaluation/`, so WP21 can start against a frozen shape instead of
+> waiting on all of WP6.
+
+---
+
+## 2. Recommended execution order (≤3 concurrent workers)
+
+Derived from the dependency graph in `design.md` §6, by longest-path level from WP0 and by
+downstream fan-out (how many other WPs a given WP directly or indirectly unblocks) — used to
+break ties when more than 3 WPs are simultaneously ready. A worker picks up the next-highest
+priority `READY` item as soon as it finishes one; this is a priority queue, not fixed
+calendar waves.
+
+**Wave 0 — single-threaded gate.** `WP0` only. Everything else is `BLOCKED` on it, and its
+pieces (dataclasses, enums, Postgres schema, DuckLake setup, MLflow setup, CI scaffold) are
+small and interdependent enough that splitting them across 3 agents risks exactly the
+inconsistency WP0 exists to prevent. Recommend one agent (or the user) completes it,
+possibly in sub-steps, before any other worktree is created. Do not start Wave 1 worktrees
+until WP0 is `COMPLETE` on `main`.
+
+**Wave 1 — first parallel front (3 workers).** Once WP0 is `COMPLETE`, five WPs become
+`READY` at once: WP1, WP2, WP6, WP8, WP9. Only 3 workers, so prioritize by downstream
+fan-out:
+1. **WP2** (unlocks WP3 → WP4, WP5, WP11 → most of the rest of the graph)
+2. **WP8** (unlocks WP11, WP13 → WP14, WP15, WP18, WP19 — the entire broker/execution track)
+3. **WP9** (unlocks WP10 → WP11 → WP12 → WP16 → WP17 → WP19 → WP20 — the critical path)
+
+Queue next, picked up as soon as a worker frees: **WP6**, then **WP1** (WP1's only
+dependents, WP4/WP5, are gated on WP3 anyway, so it's the least urgent of the five — fine to
+start last).
+
+**Wave 2 — rolling, as each Wave-1 item lands:**
+- WP2 done → **WP3** ready.
+- WP9 done → **WP10** ready.
+- WP8 done → **WP13** ready.
+- WP6's output types frozen (not necessarily all of WP6) → **WP21** ready; low effort, slot
+  it in opportunistically — it unblocks WP7 and WP16 later.
+
+**Wave 3 — as Wave-2 items land:**
+- WP1 + WP3 done → **WP4**, **WP5** ready (two independent backtesters — good pair for 2 of
+  the 3 workers simultaneously).
+- WP3 + WP8 + WP9 + WP10 done → **WP11** ready — the biggest integration join in Phases 1-3.
+  `plan.md` line 213 flags this as pairing-recommended; if only 3 workers exist, consider
+  dedicating 2 of them to WP11 together rather than splitting across unrelated WPs here.
+- WP13 + WP8 done → **WP14** ready.
+- WP10 + WP13 done → **WP18** ready.
+
+**Wave 4:**
+- WP4 + WP5 + WP6 + WP21 done → **WP7** ready.
+- WP6 + WP11 done → **WP12** ready.
+- WP13 + WP14 done → **WP15** ready.
+
+**Wave 5:** WP12 + WP21 done → **WP16** ready.
+
+**Wave 6:** WP16 done → **WP17** ready.
+
+**Wave 7 — second big join.** WP13, WP14, WP15, WP16, WP17, WP18 all done → **WP19** ready
+(live deployment — the join of the entire broker + monitoring + control tracks, `plan.md`
+line 229: "both, together"). Treat as carefully as WP11; don't rush it to hit a schedule.
+
+**Wave 8:** WP17 + WP19 done → **WP20** ready (Phase 5 scale-out — structurally light, new
+registry files per `design.md` §1, not new wiring).
+
+Critical path (the longest chain, sets the minimum total length regardless of worker count):
+`WP0 → WP9 → WP10 → WP11 → WP12 → WP16 → WP17 → WP19 → WP20` (a parallel chain through
+`WP0 → WP2 → WP3 → WP11 → ...` is the same length). Keep this chain continuously staffed —
+if a worker is ever idle with nothing else `READY`, pulling the next item on this chain is
+the right default.
+
+---
+
+## 3. Acceptance criteria per work package
+
+Summarized from `design.md`; the cited section is the authoritative version if anything
+here is ambiguous.
+
+**WP0 — Foundations** (§1, §2.1, §2.2, §2.3, §4)
+- Repo tree matches `design.md` §1 exactly (module names, `pyproject.toml` per module, uv
+  workspace root).
+- `common/src/quant_common/types.py` and `enums.py` match §2.1 field-for-field.
+- Alembic migrations create every table in §2.2 (`instruments`, `strategies`,
+  `strategy_ledgers`, `orders`, `fills`, `positions`, `broker_positions`,
+  `reconciliation_log`, `risk_events`, `live_evaluation_metrics`, `broker_symbol_map`).
+- DuckLake `ticks` table per §2.3, partitioned instrument+month.
+- `docker-compose.yml` brings up Postgres + local MLflow.
+- `.github/workflows/ci.yml` runs `uv sync --all-packages` → `ruff check` → `mypy` →
+  `pytest` with a Postgres service container.
+- `common/src/quant_common/testing.py` factory helpers exist for every §2.1 dataclass.
+
+**WP1 — Data pipeline** (§1, §2.2, §2.3)
+- `ingestion.py`, `registry.py` (Postgres-backed instrument registry), `storage.py`
+  (DuckLake/Parquet), `replay.py` (shared replay interface) all present and tested.
+- Vendor decision for tick data documented (`plan.md` line 138, still open).
+- Replay interface is what both WP4 and WP5 build against — confirm its shape satisfies
+  both before marking complete.
+
+**WP2 — Research/Features** (§1)
+- `features.py`: rolling MA, rolling volatility as pure functions over synthetic ticks (no
+  dependency on WP1's real ingestion).
+
+**WP3 — Strategy** (§3.1)
+- `Strategy` ABC in `base.py` matches §3.1's signature exactly: `on_tick`,
+  `on_execution_result` (default no-op), concrete `log_decision`, class vars `id`,
+  `version`, `required_lookback`.
+- `ma_vol.py`: first concrete strategy (5-min MA + volatility rule) subclassing it.
+- Passes the hypothesis no-lookahead test (added in WP4, run against every `Strategy`
+  subclass — coordinate with whoever has WP4).
+
+**WP4 — Event backtester** (§1, §4)
+- Tick-by-tick replay against a real `Strategy`, simple fill model.
+- `backtest/event/tests/test_no_lookahead.py`: hypothesis property test passes against
+  every registered `Strategy` subclass.
+
+**WP5 — Vector backtester** (§1)
+- Fast vectorized re-implementation of the MA/vol rule for screening, same semantics as the
+  event backtester's logic for that strategy.
+
+**WP6 — Evaluation metrics** (§3.4)
+- `metrics.py` pure functions matching §3.4 signatures exactly: `sharpe`, `sortino`,
+  `max_drawdown`, `win_rate`, `markouts`, `cost_stress`, `monte_carlo_bootstrap`,
+  `monte_carlo_block`.
+- `Metrics` / `MonteCarloResult` dataclass fields defined and frozen early (see note in §1
+  above) — this is the actual blocker for WP21, not the rest of WP6.
+- No shared state, no class — importable by both backtest and live paths per decision 5.
+
+**WP7 — Sweep harness** (§1)
+- `sweep.py`: grid sweep + walk-forward mode, logs to MLflow via WP21's `mlflow_sink.py`
+  (not a second, ad-hoc MLflow integration).
+
+**WP8 — Execution/Broker** (§3.2, §1)
+- `Broker` ABC + `AccountState` match §3.2 exactly — exactly the 4 methods, no more.
+- `PaperBroker` implements it with injectable noise/delay + independent price model in its
+  own constructor, not the interface.
+- `order_engine.py`: idempotent by `order_id`, handles the many-orders-to-one-broker-order
+  netting split described in §2.2's `fills` table note.
+
+**WP9 — Portfolio** (§3.3)
+- `ledger.py`: `check_feasibility` clamps only, never scales up; `record_fill`,
+  `get_ledger` per §3.3.
+- Reinvestment rule implemented per `plan.md`'s decision 6.
+
+**WP10 — Risk** (§3.3)
+- `engine.py`: `check` scales down only, never up; `is_halted()` reads open `risk_events`
+  rows (§2.2); Portfolio-vs-Risk precedence is a config value, not hardcoded ordering.
+
+**WP11 — Orchestration loop** (§3.3, §1)
+- `loop.py` wires `Strategy → Portfolio → Risk → Broker` exactly in that sequence (§3.3).
+- Halt/resume (WP18's CLI) hits the same code path through this loop — verify by test, not
+  by inspection.
+- Interfaces from WP3/WP8/WP9/WP10 are consumed as given — this WP does not modify any of
+  them.
+
+**WP12 — Live eval + CLI monitoring** (§2.2, §1)
+- Periodic metrics computation (via WP6) written to `live_evaluation_metrics`.
+- `cli.py` terminal view reads the same table.
+
+**WP13 — Symbol mapping + `IBKRBroker`** (§2.2, §3.6)
+- `broker_symbol_map` migration added (§2.2 schema, PK `(instrument_id, broker_name)`).
+- `brokers/ibkr.py`: `IBKRBroker(Broker)` implements exactly the 4 `Broker` methods via
+  `ib_async`; connection lifecycle stays internal; symbol translation goes through
+  `broker_symbol_map`, never a hardcoded mapping.
+
+**WP14 — Reconciliation** (§3.6)
+- `reconciliation.py`: `Discrepancy`, `reconcile`, `higher_risk_figure`, `resolve` match
+  §3.6 exactly.
+- Writes/reads `reconciliation_log` (§2.2).
+
+**WP15 — Broker fault-tolerance suite** (§4)
+- `execution/tests/brokers/<name>/`: restart/disconnect/duplicate-message scenarios against
+  a fake transport, not a live IB Gateway connection — must run in CI.
+
+**WP16 — FastAPI backend** (§3.7)
+- Routes match the §3.7 table exactly: `GET /strategies`, `/strategies/{id}/positions`,
+  `/strategies/{id}/metrics`, `/positions`, `/risk/events`, `/orders`.
+- Read-only — no write routes, by design (§3.7's note on the monitoring/engine boundary).
+- Reuses WP21's `artifacts.py` functions directly for on-demand reports; no second render
+  implementation.
+
+**WP17 — React/TS dashboard** (§1, §4)
+- Positions, P&L, strategy/deployment status, alerts, consuming WP16's routes only.
+- Dashboard testing (Vitest/Playwright or similar) picked up here — explicitly out of scope
+  for the rest of this spec (§4).
+
+**WP18 — Emergency controls** (§3.8)
+- `quant control halt --reason "..."` / `quant control resume` CLI exactly per §3.8 —
+  writes/clears a `risk_events` row, scope=global, reason=manual.
+- No dashboard write route added anywhere to accomplish this (§3.7's boundary holds).
+
+**WP19 — Live deployment** (`plan.md` task 4.7)
+- Small live deployment, explicit approval via `strategies.approved_hash`/`git_sha` gating
+  (§2.2), conservative limits. Final join of broker + monitoring + control tracks.
+
+**WP20 — Scale-out** (§1)
+- Additional `brokers/<name>.py` / `alerting/<name>.py` files, more instruments — each
+  addition is a new file + one registry line, no changes to `Portfolio`/`Risk`/`loop.py`.
+
+**WP21 — Reporting/artifacts** (§1, §3.10)
+- `artifacts.py`: `equity_curve_chart`, `tear_sheet_html`, `cost_stress_table` match §3.10
+  exactly.
+- `mlflow_sink.py`: `log_backtest_report` renders + logs via `mlflow.log_figure`/`log_text`.
+- Depends only on WP0's types and WP6's `Metrics`/`MonteCarloResult` shapes — not on WP6's
+  full implementation.
+
+---
+
+## 4. Verification status
+
+All WPs: **NOT STARTED**. This section's per-WP rows get filled in (ruff/mypy/pytest result,
+date, branch/commit) as work proceeds — add a line here when a WP moves to `IN_REVIEW`.
