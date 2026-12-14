@@ -15,8 +15,10 @@ As of now: WP0, WP1, WP2 and WP3 are merged to `main`. `design.md` and `plan.md`
 returning `list[Tick]`) is frozen for WP4/WP5. WP2's `features.py` interface
 (`rolling_moving_average`/`rolling_volatility`, windowed `Decimal | None`) was frozen for
 WP3's `ma_vol.py`. WP3's `Strategy` ABC (`base.py`) and `MAVolStrategy` (`ma_vol.py`) are now
-complete and frozen for WP4/WP5/WP11 — **WP4 and WP5 are now `READY`** (both were `BLOCKED`
-on WP1+WP3; WP1 was already `COMPLETE`).
+complete and frozen for WP4/WP5/WP11 — WP4 and WP5 were `READY` (both were `BLOCKED`
+on WP1+WP3; WP1 was already `COMPLETE`). **WP4 is now `COMPLETE`**: `quant_backtest_event`'s
+`run_backtest`/`run_backtest_from_replay` and `backtest/event/tests/test_no_lookahead.py` are
+merged to `main`. WP7 remains `BLOCKED` (still needs WP5, WP6, WP21).
 
 ---
 
@@ -28,7 +30,7 @@ on WP1+WP3; WP1 was already `COMPLETE`).
 | WP1 — Data pipeline | COMPLETE | `wp1-data-pipeline` (merged) | WP0 | none |
 | WP2 — Research/Features | COMPLETE | `wp2-research-features` (merged) | WP0 | none |
 | WP3 — Strategy | COMPLETE | `wp3-strategy` (merged) | WP2 | none |
-| WP4 — Event backtester | READY | — | WP1, WP3 | none |
+| WP4 — Event backtester | COMPLETE | `wp4-event-backtester` (merged) | WP1, WP3 | none |
 | WP5 — Vector backtester | READY | — | WP1, WP3 | none |
 | WP6 — Evaluation metrics | READY | — | WP0 | none; see note below re: `Metrics`/`MonteCarloResult` shapes |
 | WP7 — Sweep harness | BLOCKED | — | WP4, WP5, WP6, WP21 | waiting on all four |
@@ -162,9 +164,9 @@ here is ambiguous.
   passes that test once written — see §4 below for the reasoning. Whoever picks up WP4
   should run it against `MAVolStrategy` as the first/only registered subclass.
 
-**WP4 — Event backtester** (§1, §4)
-- Tick-by-tick replay against a real `Strategy`, simple fill model.
-- `backtest/event/tests/test_no_lookahead.py`: hypothesis property test passes against
+**WP4 — Event backtester** (§1, §4) — checked off, see §4 below
+- [x] Tick-by-tick replay against a real `Strategy`, simple fill model.
+- [x] `backtest/event/tests/test_no_lookahead.py`: hypothesis property test passes against
   every registered `Strategy` subclass.
 
 **WP5 — Vector backtester** (§1)
@@ -366,5 +368,47 @@ here is ambiguous.
   moved since branching, so no rebase was needed).
 - **Unblocks**: WP4 and WP5 (both were waiting on WP1 + WP3; WP1 was already `COMPLETE`) —
   both now `READY`, see §1. WP11 still also needs WP8/WP9/WP10, all still `READY`/unclaimed.
+
+**WP4** (branch `wp4-event-backtester`, merged to `main`) — `COMPLETE`, 2026-12-14:
+- Added `quant/backtest/event/src/quant_backtest_event/backtester.py` and
+  `quant/backtest/event/tests/{test_backtester,test_no_lookahead}.py` only — no other
+  module's files touched.
+- `backtester.py`: `run_backtest(strategy, ticks) -> BacktestResult` is the pure, DB-free
+  core loop — no `Broker`/`Portfolio`/`Risk` involved (that join is WP11's, once WP8/WP9/WP10
+  land); this is plan.md task 2.7's simpler, self-contained fill simulation. `BacktestResult`
+  reuses `quant_common.types.Order`/`Fill` directly (no parallel dataclass), plus an
+  `equity_curve: list[Decimal]` (one mark-to-market entry per tick, shaped to match
+  `design.md` §3.4's `max_drawdown(equity_curve: Sequence[Decimal])` signature directly) and
+  `final_net_qty`. **Fill model**: a decision made on tick *T* fills at tick *T+1*'s price —
+  ask if buying, bid if selling — using the bid/ask spread already on `Tick` itself as the
+  "fixed spread" plan.md task 2.7 asks for, rather than inventing a second spread parameter.
+  A decision on the final tick has no *T+1* and is correctly left as an unfilled, still
+  `PENDING` order rather than being specially dropped. `strategy.on_execution_result(...)` is
+  called with the real fill outcome before the next `on_tick` call, per plan.md's "strategy
+  must learn the real outcome" feedback-loop requirement. `run_backtest_from_replay(...)` is
+  a thin wrapper driving this over WP1's frozen `Replay.get_ticks`.
+- `test_backtester.py`: unit tests against a deterministic test-local stub `Strategy` (fill
+  price selection, execution-result feedback and its contents, the unfilled-last-tick edge
+  case, equity-curve shape/mark-to-market), plus one smoke test round-tripping
+  `run_backtest_from_replay` through a real in-memory `Replay`/`storage` with `MAVolStrategy`.
+- `test_no_lookahead.py`: the hypothesis property test design.md §4 describes, run directly
+  against `Strategy.on_tick` via a small local replay loop that mirrors `run_backtest`'s own
+  history-building contract exactly (`history` = every tick strictly before the current one).
+  `STRATEGIES_UNDER_TEST = [MAVolStrategy]` — no strategy registry module exists yet (per the
+  WP3 note above), so this list is where a future strategy gets added, as test-file
+  bookkeeping rather than a change to `quant_strategy/`. Generates chronological tick
+  sequences via a hypothesis `@composite`, draws a cutoff index and per-tick price offsets
+  for everything after it, and asserts the decision at the cutoff is identical between the
+  original and the mutated-after-cutoff sequence. Ran with `--hypothesis-show-statistics`:
+  100 passing examples (11 invalid, hypothesis's own internal filtering, not a test failure).
+- `uv sync --all-packages`: clean (via `py -3.13 -m uv`, same `PATH` workaround WP3 noted).
+  `ruff check .`: one import-order finding in `test_backtester.py`, fixed via `ruff check
+  --fix`; clean after. `mypy quant` (strict): clean, 27 source files. `uv run pytest`: 51
+  passed, 7 skipped (same pre-existing `pg_conn`-dependent skips as WP1-WP3, no Postgres
+  container up in this session) — 8 of the 51 are this WP's new tests.
+- `main` had not moved since the worktree was branched (`d4f548f`, verified via
+  `git merge-base`), so no rebase was needed before merging.
+- **Unblocks**: nothing further yet — WP7 still needs WP5, WP6, WP21 as well. WP5 (vector
+  backtester) remains independently `READY`, unaffected by this WP.
 
 All other WPs not listed above: **NOT STARTED**.
