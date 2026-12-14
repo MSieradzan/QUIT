@@ -9,12 +9,14 @@ WP's row (and the row of a WP you're explicitly unblocking by completing yours);
 unclaimed) · `IN_PROGRESS` (a worktree/branch exists, work underway) · `IN_REVIEW` (PR open,
 local verification in §3 of `CLAUDE.md` passed) · `COMPLETE` (merged to `main`, CI green).
 
-As of now: WP0, WP1 and WP2 are merged to `main`. `design.md` and `plan.md` are final;
+As of now: WP0, WP1, WP2 and WP3 are merged to `main`. `design.md` and `plan.md` are final;
 `CLAUDE.md` exists. WP6, WP8, WP9 (and WP21, once WP6's output-type shapes are frozen) are
 `READY` — see the Wave 1 execution order in §2. WP1's `replay.py` interface (`Replay.get_ticks`,
 returning `list[Tick]`) is frozen for WP4/WP5. WP2's `features.py` interface
-(`rolling_moving_average`/`rolling_volatility`, windowed `Decimal | None`) is frozen for
-WP3's `ma_vol.py` — **WP3 is now `READY`** (was `BLOCKED` on WP2).
+(`rolling_moving_average`/`rolling_volatility`, windowed `Decimal | None`) was frozen for
+WP3's `ma_vol.py`. WP3's `Strategy` ABC (`base.py`) and `MAVolStrategy` (`ma_vol.py`) are now
+complete and frozen for WP4/WP5/WP11 — **WP4 and WP5 are now `READY`** (both were `BLOCKED`
+on WP1+WP3; WP1 was already `COMPLETE`).
 
 ---
 
@@ -25,9 +27,9 @@ WP3's `ma_vol.py` — **WP3 is now `READY`** (was `BLOCKED` on WP2).
 | WP0 — Foundations | COMPLETE | `wp0-foundations` (merged) | — | none |
 | WP1 — Data pipeline | COMPLETE | `wp1-data-pipeline` (merged) | WP0 | none |
 | WP2 — Research/Features | COMPLETE | `wp2-research-features` (merged) | WP0 | none |
-| WP3 — Strategy | READY | — | WP2 | none |
-| WP4 — Event backtester | BLOCKED | — | WP1, WP3 | waiting on WP1, WP3 |
-| WP5 — Vector backtester | BLOCKED | — | WP1, WP3 | waiting on WP1, WP3 |
+| WP3 — Strategy | COMPLETE | `wp3-strategy` (merged) | WP2 | none |
+| WP4 — Event backtester | READY | — | WP1, WP3 | none |
+| WP5 — Vector backtester | READY | — | WP1, WP3 | none |
 | WP6 — Evaluation metrics | READY | — | WP0 | none; see note below re: `Metrics`/`MonteCarloResult` shapes |
 | WP7 — Sweep harness | BLOCKED | — | WP4, WP5, WP6, WP21 | waiting on all four |
 | WP8 — Execution/Broker | READY | — | WP0 | none |
@@ -148,13 +150,17 @@ here is ambiguous.
 - `features.py`: rolling MA, rolling volatility as pure functions over synthetic ticks (no
   dependency on WP1's real ingestion).
 
-**WP3 — Strategy** (§3.1)
-- `Strategy` ABC in `base.py` matches §3.1's signature exactly: `on_tick`,
+**WP3 — Strategy** (§3.1) — checked off, see §4 below
+- [x] `Strategy` ABC in `base.py` matches §3.1's signature exactly: `on_tick`,
   `on_execution_result` (default no-op), concrete `log_decision`, class vars `id`,
   `version`, `required_lookback`.
-- `ma_vol.py`: first concrete strategy (5-min MA + volatility rule) subclassing it.
-- Passes the hypothesis no-lookahead test (added in WP4, run against every `Strategy`
-  subclass — coordinate with whoever has WP4).
+- [x] `ma_vol.py`: first concrete strategy (5-min MA + volatility rule) subclassing it.
+- [ ] Passes the hypothesis no-lookahead test (added in WP4, run against every `Strategy`
+  subclass — coordinate with whoever has WP4). Not checkable yet: `test_no_lookahead.py`
+  doesn't exist until WP4 is picked up. `MAVolStrategy.on_tick` is built as a pure function
+  of `(tick, history)` with no mutable instance state feeding the signal, specifically so it
+  passes that test once written — see §4 below for the reasoning. Whoever picks up WP4
+  should run it against `MAVolStrategy` as the first/only registered subclass.
 
 **WP4 — Event backtester** (§1, §4)
 - Tick-by-tick replay against a real `Strategy`, simple fill model.
@@ -322,5 +328,43 @@ here is ambiguous.
   source files. `pytest`: 9 new tests passed (33 passed overall in this run; the 7 skips are
   the pre-existing pg_conn-dependent WP0/WP1 tests skipping because no Postgres container was
   up in this worktree session — irrelevant to WP2's pure in-memory functions).
+
+**WP3** (branch `wp3-strategy`, merged to `main` at `933be84`) — `COMPLETE`, 2026-12-14:
+- Added `quant/strategy/src/quant_strategy/{base,ma_vol}.py` and `quant/strategy/tests/`
+  (new, mirrors `src/`) only, plus `quant/strategy/pyproject.toml` gaining `structlog` and
+  `quant-research` as dependencies (and the resulting `uv.lock` update) — the cross-cutting
+  files this WP's dependency change actually touches, per `CLAUDE.md` §1. No other module's
+  files touched.
+- `base.py`: `Strategy` ABC matches §3.1 field-for-field. `log_decision` is concrete and
+  built on `structlog.wrap_logger(..., processors=[JSONRenderer()])` constructed locally in
+  the module (not a global `structlog.configure()` call, to avoid an import-time side effect
+  on logging config decided elsewhere) — emits one JSON line per `on_tick` call, order or
+  not, with `timestamp` taken from the **tick's** timestamp (not wall clock, so backtest
+  decision logs reflect simulated time), `algo`, `algo_version`, `reason`, and `order` (a
+  short `"BUY/SELL <qty> <instrument>"` string, or `None`).
+- `ma_vol.py`: `MAVolStrategy` — 5-min/10-min MA crossover gated by a `vol_threshold`
+  (constructor param, along with `trade_size`; both are the actual hyperparameters WP7's
+  sweep harness will vary later). `required_lookback` is fixed at `timedelta(minutes=10)`
+  (the longest window) since it's a `ClassVar` per the frozen interface, not
+  instance-configurable.
+- **No-lookahead by construction**: `on_tick` computes "previous" MAs from `history` alone
+  and "current" MAs from `history` plus the current tick, and compares them to detect a
+  crossover — no mutable instance state feeds the signal, so the result is a pure function
+  of `(tick, history)` regardless of call order. This is what the hypothesis test WP4 will
+  add is expected to exercise; not run here since that test file doesn't exist yet (see §3
+  above).
+- Tests (`test_base.py`, `test_ma_vol.py`) built entirely on synthetic ticks via
+  `quant_common.testing.make_tick`/`make_target_position`/`make_execution_result` — no
+  dependency on `quant_data` or a real feed.
+- `uv sync --all-packages`: clean (resolved via `py -3.13 -m uv`; plain `uv` isn't on `PATH`
+  in this environment but the same binary is reachable that way — noted here in case another
+  agent hits the same `uv: command not found`). `ruff check .`: clean. `mypy quant` (strict):
+  clean, 26 source files. `uv run pytest` equivalent (`.venv\Scripts\pytest.exe`): 43 passed,
+  7 skipped (same pre-existing `pg_conn`-dependent skips as WP1/WP2, no Postgres container up
+  in this session) — 10 of the 43 are this WP's new tests. Ran both in the `wp3-strategy`
+  worktree before merging and again on `main` after the fast-forward merge (`main` hadn't
+  moved since branching, so no rebase was needed).
+- **Unblocks**: WP4 and WP5 (both were waiting on WP1 + WP3; WP1 was already `COMPLETE`) —
+  both now `READY`, see §1. WP11 still also needs WP8/WP9/WP10, all still `READY`/unclaimed.
 
 All other WPs not listed above: **NOT STARTED**.
