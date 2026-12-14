@@ -9,9 +9,10 @@ WP's row (and the row of a WP you're explicitly unblocking by completing yours);
 unclaimed) · `IN_PROGRESS` (a worktree/branch exists, work underway) · `IN_REVIEW` (PR open,
 local verification in §3 of `CLAUDE.md` passed) · `COMPLETE` (merged to `main`, CI green).
 
-As of now: WP0 is merged to `main`. `design.md` and `plan.md` are final; `CLAUDE.md`
-exists. WP1, WP2, WP6, WP8, WP9 (and WP21, once WP6's output-type shapes are frozen) are
-`READY` — see the Wave 1 execution order in §2.
+As of now: WP0 and WP1 are merged to `main`. `design.md` and `plan.md` are final; `CLAUDE.md`
+exists. WP2, WP6, WP8, WP9 (and WP21, once WP6's output-type shapes are frozen) are
+`READY` — see the Wave 1 execution order in §2. WP1's `replay.py` interface (`Replay.get_ticks`,
+returning `list[Tick]`) is now frozen for WP4/WP5 to build stubs against.
 
 ---
 
@@ -20,7 +21,7 @@ exists. WP1, WP2, WP6, WP8, WP9 (and WP21, once WP6's output-type shapes are fro
 | WP | Status | Branch | Depends on | Blockers |
 |---|---|---|---|---|
 | WP0 — Foundations | COMPLETE | `wp0-foundations` (merged) | — | none |
-| WP1 — Data pipeline | READY | — | WP0 | none |
+| WP1 — Data pipeline | COMPLETE | `wp1-data-pipeline` (merged) | WP0 | none |
 | WP2 — Research/Features | READY | — | WP0 | none |
 | WP3 — Strategy | BLOCKED | — | WP2 | waiting on WP2 |
 | WP4 — Event backtester | BLOCKED | — | WP1, WP3 | waiting on WP1, WP3 |
@@ -271,4 +272,33 @@ here is ambiguous.
   Reproduced locally, fixed by adding an "Apply migrations" step before the pytest step in
   `ci.yml`, verified locally, repushed as `8f3a3d1` — **CI is green on `origin/main`.**
 
-All other WPs: **NOT STARTED**.
+**WP1** (branch `wp1-data-pipeline`, merged to `main`) — `COMPLETE`, 2026-12-14:
+- Added `quant/data/src/quant_data/{ingestion,registry,storage,replay}.py` and
+  `quant/data/tests/` (mirrors `src/`), per `design.md` §1/§2.2/§2.3. No files outside
+  `quant/data/` touched besides this `PROGRESS.md` update.
+- `storage.py`: thin mapping layer over a DuckDB `ticks` table (own idempotent
+  `ensure_schema`, matching `scripts/init_ducklake.py`'s column shape exactly); handles the
+  naive-UTC <-> tz-aware-UTC boundary so every `Tick` leaving this module is UTC tz-aware.
+  `quant/data/pyproject.toml` gained its own `duckdb>=1.1` dependency (it imports it directly;
+  previously only available via the root dev group).
+- `registry.py`: Postgres-backed instrument registry over `quant_common.schema.instruments`
+  (`upsert_instrument`, `get_instrument`, `list_instruments`), plus `seed_default_instruments`
+  registering one FX pair (`EUR/USD`) and one crypto pair (`BTC/USDT`) — plan.md task 2.2.
+- `ingestion.py`: vendor-agnostic `normalize_tick_row` + a concrete `ingest_csv` /
+  `ingest_csv_to_storage` path. **Tick-data vendor decision is still open** (plan.md line 138,
+  design.md §1 "Still open") — documented in the module docstring rather than silently picked;
+  the API is shaped so a real vendor client only has to produce rows matching `TickRow`.
+- `replay.py`: **frozen interface for WP4/WP5** — `Replay(con).get_ticks(instrument_id, start,
+  end) -> list[Tick]`, chronological order, `start` inclusive/`end` exclusive. A plain list
+  satisfies both: the event backtester (WP4) iterates it tick-by-tick as-is, the vector
+  backtester (WP5) bulk-converts it to arrays itself. WP4/WP5 can build against this shape
+  directly (real `storage.py`-backed, not a fake) since WP1 is now complete.
+- `uv sync --all-packages`: clean. `ruff check .`: clean. `mypy quant` (strict): clean, 23
+  source files.
+- `docker compose up -d postgres`, `alembic upgrade head` against both `DATABASE_URL` and
+  `TEST_DATABASE_URL`, then `pytest`: 31/31 passed (13 pre-existing + 18 new WP1 tests),
+  including the `pg_conn`-backed registry tests against the real container.
+- Manual sanity check: `storage.connect()` round-tripped a tick through the real
+  `./ducklake` path (not just the `tmp_path` test fixture).
+
+All other WPs not listed above: **NOT STARTED**.
