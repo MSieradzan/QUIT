@@ -9,10 +9,12 @@ WP's row (and the row of a WP you're explicitly unblocking by completing yours);
 unclaimed) · `IN_PROGRESS` (a worktree/branch exists, work underway) · `IN_REVIEW` (PR open,
 local verification in §3 of `CLAUDE.md` passed) · `COMPLETE` (merged to `main`, CI green).
 
-As of now: WP0 and WP1 are merged to `main`. `design.md` and `plan.md` are final; `CLAUDE.md`
-exists. WP2, WP6, WP8, WP9 (and WP21, once WP6's output-type shapes are frozen) are
+As of now: WP0, WP1 and WP2 are merged to `main`. `design.md` and `plan.md` are final;
+`CLAUDE.md` exists. WP6, WP8, WP9 (and WP21, once WP6's output-type shapes are frozen) are
 `READY` — see the Wave 1 execution order in §2. WP1's `replay.py` interface (`Replay.get_ticks`,
-returning `list[Tick]`) is now frozen for WP4/WP5 to build stubs against.
+returning `list[Tick]`) is frozen for WP4/WP5. WP2's `features.py` interface
+(`rolling_moving_average`/`rolling_volatility`, windowed `Decimal | None`) is frozen for
+WP3's `ma_vol.py` — **WP3 is now `READY`** (was `BLOCKED` on WP2).
 
 ---
 
@@ -22,8 +24,8 @@ returning `list[Tick]`) is now frozen for WP4/WP5 to build stubs against.
 |---|---|---|---|---|
 | WP0 — Foundations | COMPLETE | `wp0-foundations` (merged) | — | none |
 | WP1 — Data pipeline | COMPLETE | `wp1-data-pipeline` (merged) | WP0 | none |
-| WP2 — Research/Features | READY | — | WP0 | none |
-| WP3 — Strategy | BLOCKED | — | WP2 | waiting on WP2 |
+| WP2 — Research/Features | COMPLETE | `wp2-research-features` (merged) | WP0 | none |
+| WP3 — Strategy | READY | — | WP2 | none |
 | WP4 — Event backtester | BLOCKED | — | WP1, WP3 | waiting on WP1, WP3 |
 | WP5 — Vector backtester | BLOCKED | — | WP1, WP3 | waiting on WP1, WP3 |
 | WP6 — Evaluation metrics | READY | — | WP0 | none; see note below re: `Metrics`/`MonteCarloResult` shapes |
@@ -300,5 +302,25 @@ here is ambiguous.
   including the `pg_conn`-backed registry tests against the real container.
 - Manual sanity check: `storage.connect()` round-tripped a tick through the real
   `./ducklake` path (not just the `tmp_path` test fixture).
+
+**WP2** (branch `wp2-research-features`, merged to `main`) — `COMPLETE`, 2026-12-14:
+- Added `quant/research/src/quant_research/features.py` and `quant/research/tests/` (new,
+  mirrors `src/`) only — `research/sweep.py` is WP7's scope, not touched here. No
+  `pyproject.toml` change needed (only `quant_common.Tick` + stdlib `decimal`/`datetime`).
+- `features.py`: `mid_price(tick) -> Decimal`, `rolling_moving_average(ticks, window) ->
+  Decimal | None`, `rolling_volatility(ticks, window) -> Decimal | None` (sample stdev,
+  ddof=1, of tick-to-tick mid-price returns). Pure functions over a chronologically-ordered
+  `Sequence[Tick]`, windowed relative to the last tick's timestamp; `None` means "not enough
+  data in the window" (empty history for the MA, fewer than two returns for volatility) —
+  never raises, never silently returns 0. Window length is caller-supplied, not hardcoded;
+  the 5-min/10-min figures are `ma_vol.py`'s choice (WP3), not this module's.
+- **Frozen for WP3**: `ma_vol.py` builds its 5-min/10-min MA crossover + volatility gate
+  directly against these three functions.
+- Tests built entirely on synthetic ticks via `quant_common.testing.make_tick` — no
+  dependency on `quant_data`/WP1's real ingestion, per this WP's acceptance criterion.
+- `uv sync --all-packages`: clean. `ruff check .`: clean. `mypy quant` (strict): clean, 24
+  source files. `pytest`: 9 new tests passed (33 passed overall in this run; the 7 skips are
+  the pre-existing pg_conn-dependent WP0/WP1 tests skipping because no Postgres container was
+  up in this worktree session — irrelevant to WP2's pure in-memory functions).
 
 All other WPs not listed above: **NOT STARTED**.
