@@ -2835,11 +2835,15 @@ name = "quant-data"
 version = "0.1.0"
 source = { editable = "quant/data" }
 dependencies = [
+    { name = "duckdb" },
     { name = "quant-common" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "quant-common", editable = "quant/common" }]
+requires-dist = [
+    { name = "duckdb", specifier = ">=1.1" },
+    { name = "quant-common", editable = "quant/common" },
+]
 
 [[package]]
 name = "quant-evaluation"
