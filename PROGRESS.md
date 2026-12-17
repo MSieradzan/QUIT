@@ -45,7 +45,10 @@ both done). **WP7 is now `COMPLETE`**: `quant_research.sweep`'s grid sweep
 (`run_grid_sweep`) and walk-forward harness (`run_walk_forward_sweep`) are merged to `main`,
 logging via WP21's `mlflow_sink.log_backtest_report` rather than a second MLflow
 integration — it has no listed dependents in `design.md` §6 (a terminal node), so nothing is
-newly unblocked by it.
+newly unblocked by it. **WP11 is now `COMPLETE`**: `quant_execution.loop`'s
+`OrchestrationLoop` (wiring `Strategy -> Portfolio -> Risk -> Broker`, Portfolio-vs-Risk
+precedence as a config setting, halt/resume verified through the loop by test) is merged to
+`main` — **WP12 is now unblocked** (it needed WP6 + WP11, both now `COMPLETE`).
 
 ---
 
@@ -64,8 +67,8 @@ newly unblocked by it.
 | WP8 — Execution/Broker | COMPLETE | `wp8-execution-broker` (merged) | WP0 | none |
 | WP9 — Portfolio | COMPLETE | `wp9-portfolio` (merged) | WP0 | none |
 | WP10 — Risk | COMPLETE | `wp10-risk` (merged) | WP9 | none |
-| WP11 — Orchestration loop | READY | — | WP3, WP8, WP9, WP10 | none — WP3/WP8/WP9/WP10 all `COMPLETE`; pair recommended (`plan.md` line 213) |
-| WP12 — Live eval + CLI monitoring | BLOCKED | — | WP6, WP11 | waiting on WP6, WP11 |
+| WP11 — Orchestration loop | COMPLETE | `wp11-orchestration-loop` (merged) | WP3, WP8, WP9, WP10 | none |
+| WP12 — Live eval + CLI monitoring | READY | — | WP6, WP11 | none — WP6 and WP11 are both `COMPLETE` |
 | WP13 — Symbol mapping + `IBKRBroker` | COMPLETE | `wp13-ibkr-broker` (merged) | WP8 | none |
 | WP14 — Reconciliation | COMPLETE | `wp14-reconciliation` (merged) | WP13, WP8 | none |
 | WP15 — Broker fault-tolerance suite | READY | — | WP13, WP14 | none — WP13 and WP14 are both `COMPLETE` |
@@ -222,11 +225,11 @@ here is ambiguous.
 - `engine.py`: `check` scales down only, never up; `is_halted()` reads open `risk_events`
   rows (§2.2); Portfolio-vs-Risk precedence is a config value, not hardcoded ordering.
 
-**WP11 — Orchestration loop** (§3.3, §1)
-- `loop.py` wires `Strategy → Portfolio → Risk → Broker` exactly in that sequence (§3.3).
-- Halt/resume (WP18's CLI) hits the same code path through this loop — verify by test, not
-  by inspection.
-- Interfaces from WP3/WP8/WP9/WP10 are consumed as given — this WP does not modify any of
+**WP11 — Orchestration loop** (§3.3, §1) — checked off, see §4 below
+- [x] `loop.py` wires `Strategy → Portfolio → Risk → Broker` exactly in that sequence (§3.3).
+- [x] Halt/resume (WP18's CLI) hits the same code path through this loop — verified by test,
+  not by inspection.
+- [x] Interfaces from WP3/WP8/WP9/WP10 are consumed as given — this WP does not modify any of
   them.
 
 **WP12 — Live eval + CLI monitoring** (§2.2, §1)
@@ -1063,5 +1066,105 @@ here is ambiguous.
   fast-forward.
 - **Unblocks**: nothing — `design.md` §6's dependency graph has no WP depending on WP7; it's
   a terminal node.
+
+**WP11** (branch `wp11-orchestration-loop`, merged to `main`) — `COMPLETE`, 2026-12-17:
+- Added `quant/execution/src/quant_execution/loop.py` and
+  `quant/execution/tests/test_loop.py` only, plus an append-only import/export addition to
+  `quant/execution/src/quant_execution/__init__.py` (`OrchestrationLoop`, same pattern
+  WP8/WP14 already established). No other file touched — `base.py`/`ma_vol.py`/`broker.py`/
+  `order_engine.py`/`brokers/*.py`/`ledger.py`/`engine.py` are all consumed exactly as
+  `design.md` §3 froze them, per this WP's own criterion that it doesn't modify any of them.
+  No `pyproject.toml` change needed: `quant-strategy`/`quant-portfolio`/`quant-risk` were
+  already declared dependencies of `quant-execution` from WP0's scaffolding (WP8's
+  `PROGRESS.md` entry already flagged this as added "for WP11's future `loop.py`").
+- No second agent was available to pair on this WP despite `plan.md` task 3.8's "pairing
+  recommended" flag (`plan.md` line 213) — mitigated per the plan: self-review plus an
+  explicit test proving the halt/resume path works through the loop itself, not by
+  inspection (see below), rather than skipping that criterion.
+- `loop.py`: `OrchestrationLoop(conn, strategy, portfolio, risk, order_engine, precedence=
+  "portfolio_first")`. `process_tick(tick, history) -> ExecutionResult | None` — `None` if
+  `strategy.on_tick` returns `None` (nothing to persist or feed back, since the strategy
+  already logged its own "did nothing" reason via `log_decision`); otherwise applies
+  `Portfolio.check_feasibility` and `Risk.check` **in the configured `precedence` order**.
+  `run(ticks) -> list[ExecutionResult]` drives a tick sequence, building `history`
+  incrementally the same way the event backtester (WP4) does — the tick itself is appended
+  to `history` only *after* `process_tick` returns, so `on_tick` never sees its own tick in
+  `history`.
+- **Portfolio-vs-Risk precedence, built here as the config setting `design.md` §3.3 and
+  `plan.md` decision 7 call for**: both `quant_portfolio.ledger.Portfolio`'s and
+  `quant_risk.engine.Risk`'s own `PROGRESS.md` entries explicitly deferred this to
+  `loop.py`, not themselves — `precedence: Literal["portfolio_first", "risk_first"]` picks
+  which gate runs first; the other is applied to its (possibly already-clamped) result.
+  Default is `design.md` §3.3's "Portfolio then Risk, per `plan.md` line 82".
+- **Shrink-to-zero handling (the "strategy must learn the real outcome" feedback loop,
+  plan.md's dedicated section)**: if the final `TargetPosition.native_size` is zero after
+  both gates, nothing is sent to the broker — an audit `orders` row (`status=REJECTED`,
+  `requested_qty` = the originally *requested* size before clamping, for a legible trail of
+  what was asked for even though zero was ultimately sent) is written, and
+  `strategy.on_execution_result` is called with a `REJECTED` `ExecutionResult` whose
+  `rejection_reason` names whichever stage actually zeroed it (checked by inspecting the
+  *first-applied* gate's own output: if that alone is already zero, it's the blocking stage,
+  regardless of precedence order — the second gate applied to an already-zero target stays
+  zero, by both gates' own "clamp only, never scale up, zero stays zero" contracts).
+- **Halt/resume surfaces with no halt-specific code in this module** — the explicit
+  `PROGRESS.md` acceptance criterion ("verify by test, not by inspection"): `Risk.check`
+  already zeroes the target when `Risk.is_halted()` is true, whether the open `risk_events`
+  row came from an automatic drawdown breach (`Risk.check` itself) or a manual
+  `quant control halt` (WP18, not built yet, but the row shape — `scope="global"`,
+  `cleared_at=NULL` — is frozen by `design.md` §3.8/§2.2). A halted tick is handled by the
+  exact same shrink-to-zero path as any other zeroing. `test_loop.py`'s
+  `test_manual_halt_blocks_new_orders_through_the_loop_and_resume_unblocks` manually inserts
+  and then clears such a row and runs real ticks through a real `OrchestrationLoop`,
+  asserting the request is rejected while halted and fills normally once resumed — proving
+  the claim by running the loop, not by reading the code.
+- **Persisting `orders`/`fills` during paper trading, done here** (both WP8's and WP9's own
+  `PROGRESS.md` entries named this as this WP's job): an `orders` row is inserted *before*
+  `order_engine.submit([order])` is called, because `Portfolio.record_fill` looks the order
+  up by `fill.order_id` and needs it to already exist. `PaperBroker` fills synchronously
+  inside `submit()`, mutating the exact `Order` object reference `OrderEngine` was given
+  (object identity, not a copy) — so after `submit()` returns, the order's `status`/
+  `broker_order_id` are already final; this loop writes them back to the `orders` row,
+  inserts each fill from `order_engine.get_fills(order.order_id)` into `fills`, and calls
+  `portfolio.record_fill(fill)` for each. The `ExecutionResult` fed back to the strategy
+  carries the real filled quantity and a weighted-average fill price.
+- **Scope, documented in the module docstring, not built speculatively** (`CLAUDE.md` §2):
+  this loop drives exactly one `Strategy` instance per instance, submitting one order per
+  tick; cross-strategy same-tick netting (`OrderEngine` already supports it, untouched here)
+  isn't exercised or tested by this WP, and only `PaperBroker`'s synchronous-fill behavior is
+  — async/IBKR fill timing is Phase 4/WP19 scope.
+- `test_loop.py`: a deterministic test-local `Strategy` double (always returns the same
+  fixed `TargetPosition` or `None`, as directed — mirrors the stub-`Strategy` pattern
+  `backtest/event/tests/test_backtester.py` already uses, since this WP tests the wiring
+  between already-tested interfaces, not strategy logic or the no-lookahead property) against
+  the real `pg_conn` transactional fixture (this module writes real `orders`/`fills`/
+  `positions`/`strategy_ledgers`/`risk_events` rows through real `Portfolio`/`Risk`/
+  `PaperBroker`/`OrderEngine` instances, so a fake connection wouldn't exercise the real
+  thing — same justification WP9/WP10/WP14 used). Covers: a clean passthrough request that
+  fills and is recorded into `positions`/`strategy_ledgers` correctly (including the
+  non-obvious fact that `Portfolio`'s virtual ledger only moves `cash_gbp` by realized P&L,
+  not the full fill notional — caught a wrong assumption in an early draft of this exact
+  test, fixed before this run, not left as a known-wrong assertion); Portfolio clamping the
+  request down to what it actually sends; Risk clamping further than Portfolio already did;
+  a request shrunk to exactly zero by Portfolio (rejected, reason names "portfolio", no
+  fill/ledger writes); the same zeroed by Risk instead (reason names "risk"); both
+  `precedence` settings exercised via a case engineered so both gates alone would zero the
+  request, confirming the *reported* blocking stage tracks whichever gate actually ran
+  first; the halt/resume case described above; `on_tick` returning `None` (no DB writes, no
+  feedback call); and a multi-tick `run()` call confirming `history` never includes the
+  current tick.
+- `docker compose up -d postgres` hit the same already-allocated-port situation WP9/WP10/
+  WP13/WP7 noted (`quit-wp9-postgres-1`, a concurrent session's container, still up and
+  healthy) — removed this worktree's own unstarted `postgres` service container and pointed
+  `DATABASE_URL`/`TEST_DATABASE_URL` at that shared instance instead; `alembic upgrade head`
+  against both was a no-op (already at head). `uv sync --all-packages`: clean, 40 source
+  files picked up by mypy afterward. `ruff check .`: two findings in the new test file (an
+  unused import, one `E501` long line), fixed; clean after. `mypy quant` (strict): clean, 40
+  source files. `uv run pytest`: **169 passed, 0 skipped** (the shared Postgres container
+  was up and migrated) — 10 of the 169 are this WP's new tests.
+- `main` had not moved since the worktree was branched (`8e755a4`, verified via `git log`/
+  `git merge-base`), so no rebase was needed; merged via fast-forward. Full verification
+  (sync, ruff, mypy, pytest) re-run on `main` after the merge — all clean, same 169 passed/0
+  skipped.
+- **Unblocks**: **WP12** — it needed WP6 + WP11, both now `COMPLETE`, so it's `READY`.
 
 All other WPs not listed above: **NOT STARTED**.
