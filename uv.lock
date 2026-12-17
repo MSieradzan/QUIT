@@ -3415,11 +3415,23 @@ name = "quant-research"
 version = "0.1.0"
 source = { editable = "quant/research" }
 dependencies = [
+    { name = "mlflow" },
+    { name = "quant-backtest-event" },
     { name = "quant-common" },
+    { name = "quant-evaluation" },
+    { name = "quant-reporting" },
+    { name = "quant-strategy" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "quant-common", editable = "quant/common" }]
+requires-dist = [
+    { name = "mlflow", specifier = ">=2.18" },
+    { name = "quant-backtest-event", editable = "quant/backtest/event" },
+    { name = "quant-common", editable = "quant/common" },
+    { name = "quant-evaluation", editable = "quant/evaluation" },
+    { name = "quant-reporting", editable = "quant/reporting" },
+    { name = "quant-strategy", editable = "quant/strategy" },
+]
 
 [[package]]
 name = "quant-risk"

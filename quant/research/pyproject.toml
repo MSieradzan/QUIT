@@ -4,10 +4,19 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "quant-common",
+    "quant-backtest-event",
+    "quant-evaluation",
+    "quant-reporting",
+    "quant-strategy",
+    "mlflow>=2.18",
 ]
 
 [tool.uv.sources]
 quant-common = { workspace = true }
+quant-backtest-event = { workspace = true }
+quant-evaluation = { workspace = true }
+quant-reporting = { workspace = true }
+quant-strategy = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
