@@ -1,5 +1,6 @@
 from quant_execution.broker import AccountState, Broker
 from quant_execution.brokers import BROKER_REGISTRY, get_broker
+from quant_execution.loop import OrchestrationLoop
 from quant_execution.order_engine import OrderEngine
 from quant_execution.reconciliation import (
     Discrepancy,
@@ -14,6 +15,7 @@ __all__ = [
     "Broker",
     "AccountState",
     "OrderEngine",
+    "OrchestrationLoop",
     "BROKER_REGISTRY",
     "get_broker",
     "Discrepancy",
