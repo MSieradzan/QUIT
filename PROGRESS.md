@@ -31,7 +31,10 @@ ever needed the `Broker` ABC frozen in §3.2, now implemented and tested). **WP1
 so it stays `BLOCKED`). **WP9 is now `COMPLETE`**: `quant_portfolio`'s `Portfolio` virtual
 ledger (`check_feasibility`, `record_fill`, `get_ledger`, plus the non-frozen `create_ledger`
 seeding helper) is merged to `main` — **WP10 is now unblocked** (it only ever needed WP9's
-`Portfolio` interface, now implemented and tested).
+`Portfolio` interface, now implemented and tested). **WP14 is now `COMPLETE`**:
+`quant_execution.reconciliation`'s `Discrepancy`/`reconcile`/`higher_risk_figure`/`resolve`,
+plus the non-frozen `record_discrepancies`/`get_open_discrepancies` persistence helpers, are
+merged to `main` — **WP15 is now unblocked** (it needed WP13 + WP14, both done).
 
 ---
 
@@ -53,8 +56,8 @@ seeding helper) is merged to `main` — **WP10 is now unblocked** (it only ever 
 | WP11 — Orchestration loop | BLOCKED | — | WP3, WP8, WP9, WP10 | WP3/WP8/WP9 done; waiting on WP10; pair recommended (`plan.md` line 213) |
 | WP12 — Live eval + CLI monitoring | BLOCKED | — | WP6, WP11 | waiting on WP6, WP11 |
 | WP13 — Symbol mapping + `IBKRBroker` | COMPLETE | `wp13-ibkr-broker` (merged) | WP8 | none |
-| WP14 — Reconciliation | READY | — | WP13, WP8 | none — WP13 and WP8 are both `COMPLETE` |
-| WP15 — Broker fault-tolerance suite | BLOCKED | — | WP13, WP14 | waiting on WP13, WP14 |
+| WP14 — Reconciliation | COMPLETE | `wp14-reconciliation` (merged) | WP13, WP8 | none |
+| WP15 — Broker fault-tolerance suite | READY | — | WP13, WP14 | none — WP13 and WP14 are both `COMPLETE` |
 | WP16 — FastAPI backend | BLOCKED | — | WP12, WP21 | waiting on WP12, WP21 |
 | WP17 — React/TS dashboard | BLOCKED | — | WP16 | waiting on WP16 |
 | WP18 — Emergency controls | BLOCKED | — | WP10, WP13 | waiting on WP10, WP13 |
@@ -225,10 +228,10 @@ here is ambiguous.
   `ib_async`; connection lifecycle stays internal; symbol translation goes through
   `broker_symbol_map`, never a hardcoded mapping.
 
-**WP14 — Reconciliation** (§3.6)
-- `reconciliation.py`: `Discrepancy`, `reconcile`, `higher_risk_figure`, `resolve` match
+**WP14 — Reconciliation** (§3.6) — checked off, see §4 below
+- [x] `reconciliation.py`: `Discrepancy`, `reconcile`, `higher_risk_figure`, `resolve` match
   §3.6 exactly.
-- Writes/reads `reconciliation_log` (§2.2).
+- [x] Writes/reads `reconciliation_log` (§2.2).
 
 **WP15 — Broker fault-tolerance suite** (§4)
 - `execution/tests/brokers/<name>/`: restart/disconnect/duplicate-message scenarios against
@@ -751,5 +754,69 @@ here is ambiguous.
   passed/0 skipped.
 - **Unblocks**: **WP10** — it only ever needed `Portfolio`'s interface frozen in §3.3, now
   implemented and tested, not WP9's internals. WP11 still also needs WP10.
+
+**WP14** (branch `wp14-reconciliation`, merged to `main` at `e457b00`) — `COMPLETE`,
+2026-12-17:
+- Added `quant/execution/src/quant_execution/reconciliation.py` and
+  `quant/execution/tests/test_reconciliation.py` only, plus an append-only import/export
+  addition to `quant/execution/src/quant_execution/__init__.py` (same pattern WP8 already
+  established for `Broker`/`AccountState`/`OrderEngine`). No other module's files touched;
+  `loop.py` (WP11, still `BLOCKED`), `quant_risk`, and `quant_portfolio` are untouched —
+  wiring reconciliation into the live orchestration loop or the risk engine's own `check()`
+  is deferred to WP11/WP19, the same way WP8 deferred order/fill persistence to WP11.
+- **Finding before implementation**: `reconciliation_log` (§2.2) was already created by
+  WP0's `0001_initial_schema` migration and already defined in `quant_common/schema.py`
+  exactly as specified — no new migration needed, same situation WP13 found for
+  `broker_symbol_map`.
+- `reconciliation.py`: free functions, not a class (matches the shape `design.md` §3.6
+  actually shows — unlike `Portfolio`/`Risk` in §3.3, that block has no `self`).
+  `reconcile(positions, broker_positions) -> list[Discrepancy]` is pure/DB-free: sums the
+  virtual per-strategy `positions` by `instrument_id` (several strategies can share one
+  instrument) and compares against the broker's own strategy-less positions
+  (`strategy_id=""`, the convention `PaperBroker`/`IBKRBroker.get_positions()` already use),
+  treating an instrument missing from either side as an implicit zero there; exact
+  `Decimal` inequality, no tolerance band, since both figures are ledger-derived rather than
+  noisy measurements. `higher_risk_figure(discrepancy, side)` — **confirmed with the user
+  before implementation** (not in `design.md`'s wording, which only says "whichever figure
+  implies the larger exposure on the given side"): `side` is the side of the order being
+  sized against the figure; `Side.BUY` → `max(postgres_qty, broker_qty)` (the more-long
+  figure makes a new buy look riskiest against a long cap), `Side.SELL` → `min(...)`
+  (the more-short figure, symmetrically).
+- **Small additions alongside the frozen three** (same precedent as WP1's
+  `seed_default_instruments`, WP8's `get_broker`, WP9's `create_ledger`), needed to satisfy
+  this WP's "writes/reads `reconciliation_log`" criterion since `reconcile`/
+  `higher_risk_figure` alone never touch the table: `record_discrepancies(conn,
+  discrepancies, detected_at) -> list[str]` inserts one unresolved row per discrepancy
+  (`id=uuid4()`, `discrepancy=broker_qty - postgres_qty`) and returns the generated ids;
+  `get_open_discrepancies(conn) -> list[tuple[str, Discrepancy]]` reads back every
+  `resolved=false` row. `resolve(conn, discrepancy_id)` — the `design.md` snippet's shown
+  signature (`resolve(discrepancy_id: str) -> None`) can't actually flip a Postgres row
+  without a connection, so it gains a leading `conn: Connection`, the same convention
+  `quant_data/registry.py`'s free functions already use for DB-touching operations
+  `design.md`'s abbreviated signatures don't spell out.
+- `test_reconciliation.py`: `reconcile` — matching positions, single-strategy mismatch,
+  multiple strategies summed against one broker figure (both matching and mismatched),
+  instrument-only-on-one-side against an implicit zero (both directions), multiple
+  instruments with only the mismatched one reported. `higher_risk_figure` — table-driven
+  per the confirmed rule, both sides, both directions of which figure is conservative.
+  `record_discrepancies`/`get_open_discrepancies`/`resolve` — round-tripped against the
+  real `pg_conn` transactional fixture (seeding `instruments` rows for the FK), same style
+  `quant_portfolio/tests/test_ledger.py` already uses; confirms a resolved discrepancy drops
+  out of `get_open_discrepancies` and gets a `resolved_at` stamp, while a still-open one
+  doesn't. Built on `quant_common.testing.make_position` (already existed, no new factory
+  helper needed).
+- `uv sync --all-packages`: clean (via `py -3.13 -m uv`, same `PATH` workaround prior WPs
+  noted). `ruff check .`: four `E501` findings in the new test file, fixed (one pair
+  deduplicated into a shared `_two_discrepancies()` helper rather than just re-wrapped,
+  since the two test methods were constructing byte-for-byte identical fixture data); clean
+  after. `mypy quant` (strict): clean, 35 source files. `uv run pytest`: **137 passed, 0
+  skipped** (the shared Postgres container from a concurrent session — `quit-wp9-postgres-1`
+  — was up and migrated against both `DATABASE_URL` and `TEST_DATABASE_URL` in this
+  session) — 16 of the 137 are this WP's new tests.
+- `main` had not moved since the worktree was branched (`d52fdc1`, verified via `git
+  merge-base`), so no rebase was needed; merged via fast-forward (`e457b00`). Full
+  verification (sync, ruff, mypy, pytest) re-run on `main` after the merge — all clean, same
+  137 passed/0 skipped.
+- **Unblocks**: **WP15** — it needed WP13 + WP14, both now `COMPLETE`, so it's `READY`.
 
 All other WPs not listed above: **NOT STARTED**.
