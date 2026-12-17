@@ -9,8 +9,8 @@ WP's row (and the row of a WP you're explicitly unblocking by completing yours);
 unclaimed) · `IN_PROGRESS` (a worktree/branch exists, work underway) · `IN_REVIEW` (PR open,
 local verification in §3 of `CLAUDE.md` passed) · `COMPLETE` (merged to `main`, CI green).
 
-As of now: WP0, WP1, WP2, WP3, WP4, WP5 and WP6 are merged to `main`. `design.md` and
-`plan.md` are final; `CLAUDE.md` exists. WP8, WP9 are `READY` — see the Wave 1 execution
+As of now: WP0, WP1, WP2, WP3, WP4, WP5, WP6 and WP8 are merged to `main`. `design.md` and
+`plan.md` are final; `CLAUDE.md` exists. WP9 is `READY` — see the Wave 1 execution
 order in §2. WP1's `replay.py` interface (`Replay.get_ticks`, returning `list[Tick]`) is
 frozen for WP4/WP5. WP2's `features.py` interface (`rolling_moving_average`/
 `rolling_volatility`, windowed `Decimal | None`) was frozen for WP3's `ma_vol.py`. WP3's
@@ -23,7 +23,10 @@ screener (`run_vector_backtest`/`run_vector_backtest_from_replay`) is merged to 
 **WP6 is now `COMPLETE`**: `quant_evaluation.metrics`'s full function set is merged to
 `main`, and `Metrics`/`MonteCarloResult` are frozen — **WP21 is now unblocked** (it only
 ever needed these output-type shapes, not WP6 finished, but WP6 finished first anyway). WP7
-remains `BLOCKED` — WP4, WP5 and WP6 are all done; it only still needs WP21.
+remains `BLOCKED` — WP4, WP5 and WP6 are all done; it only still needs WP21. **WP8 is now
+`COMPLETE`**: `quant_execution`'s `Broker` ABC/`AccountState`, `PaperBroker`, and the
+idempotent/netting `OrderEngine` are merged to `main` — **WP13 is now unblocked** (it only
+ever needed the `Broker` ABC frozen in §3.2, now implemented and tested).
 
 ---
 
@@ -39,12 +42,12 @@ remains `BLOCKED` — WP4, WP5 and WP6 are all done; it only still needs WP21.
 | WP5 — Vector backtester | COMPLETE | `wp5-vector-backtester` (merged) | WP1, WP3 | none |
 | WP6 — Evaluation metrics | COMPLETE | `wp6-evaluation-metrics` (merged) | WP0 | none |
 | WP7 — Sweep harness | BLOCKED | — | WP4, WP5, WP6, WP21 | WP4/WP5/WP6 done; waiting on WP21 |
-| WP8 — Execution/Broker | READY | — | WP0 | none |
+| WP8 — Execution/Broker | COMPLETE | `wp8-execution-broker` (merged) | WP0 | none |
 | WP9 — Portfolio | READY | — | WP0 | none |
 | WP10 — Risk | BLOCKED | — | WP9 | waiting on WP9 |
 | WP11 — Orchestration loop | BLOCKED | — | WP3, WP8, WP9, WP10 | waiting on all four; pair recommended (`plan.md` line 213) |
 | WP12 — Live eval + CLI monitoring | BLOCKED | — | WP6, WP11 | waiting on WP6, WP11 |
-| WP13 — Symbol mapping + `IBKRBroker` | BLOCKED | — | WP8 | waiting on WP8 |
+| WP13 — Symbol mapping + `IBKRBroker` | READY | — | WP8 | none — WP8 is `COMPLETE`, `Broker` ABC is frozen/implemented |
 | WP14 — Reconciliation | BLOCKED | — | WP13, WP8 | waiting on WP13 |
 | WP15 — Broker fault-tolerance suite | BLOCKED | — | WP13, WP14 | waiting on WP13, WP14 |
 | WP16 — FastAPI backend | BLOCKED | — | WP12, WP21 | waiting on WP12, WP21 |
@@ -184,11 +187,11 @@ here is ambiguous.
 - `sweep.py`: grid sweep + walk-forward mode, logs to MLflow via WP21's `mlflow_sink.py`
   (not a second, ad-hoc MLflow integration).
 
-**WP8 — Execution/Broker** (§3.2, §1)
-- `Broker` ABC + `AccountState` match §3.2 exactly — exactly the 4 methods, no more.
-- `PaperBroker` implements it with injectable noise/delay + independent price model in its
+**WP8 — Execution/Broker** (§3.2, §1) — checked off, see §4 below
+- [x] `Broker` ABC + `AccountState` match §3.2 exactly — exactly the 4 methods, no more.
+- [x] `PaperBroker` implements it with injectable noise/delay + independent price model in its
   own constructor, not the interface.
-- `order_engine.py`: idempotent by `order_id`, handles the many-orders-to-one-broker-order
+- [x] `order_engine.py`: idempotent by `order_id`, handles the many-orders-to-one-broker-order
   netting split described in §2.2's `fills` table note.
 
 **WP9 — Portfolio** (§3.3)
@@ -528,5 +531,62 @@ here is ambiguous.
 - `main` had not moved since the worktree was branched (`f8d04bf`, verified via
   `git merge-base`), so no rebase was needed before merging.
 - **Unblocks**: nothing by itself — WP7 still needs WP6 and WP21, neither claimed yet.
+
+**WP8** (branch `wp8-execution-broker`, merged to `main`) — `COMPLETE`, 2026-12-17:
+- Added `quant/execution/src/quant_execution/{broker,order_engine}.py` and
+  `quant/execution/src/quant_execution/brokers/paper.py`, filled in the previously-empty
+  `quant/execution/src/quant_execution/{__init__,brokers/__init__}.py`, and
+  `quant/execution/tests/{test_broker,test_order_engine,brokers/test_paper}.py` only.
+  `quant/execution/pyproject.toml` already declared `quant-common` (and
+  `quant-strategy`/`quant-portfolio`/`quant-risk` for WP11's future `loop.py`) from WP0's
+  scaffolding — no dependency change needed; `broker.py`/`order_engine.py`/`brokers/paper.py`
+  only import `quant_common` + stdlib. No other module's files touched.
+- `broker.py`: `Broker` ABC (`place_order`, `cancel_order`, `get_positions`,
+  `get_account_state`, `on_fill`) + `AccountState`, verbatim from §3.2 — the frozen interface
+  for `PaperBroker` here and `IBKRBroker` (WP13) later.
+- `brokers/paper.py`: `PaperBroker(Broker)` — fills are synchronous and full: `place_order`
+  computes a fill price from an injected `PriceModel` (a small `Protocol`, plus a
+  `ConstantPriceModel` default) + slippage noise, stamps `fill_time = order.created_at +
+  fill_delay`, and invokes `on_fill` callbacks immediately — deterministic under an injected
+  `random.Random`, no real waiting, matching how the event backtester (WP4) simulates fills
+  without an event loop. Injectable noise/delay/price-model live in this constructor, not the
+  `Broker` interface, per `plan.md` decision 8, so `IBKRBroker` implements the same 5 methods
+  without them. **Flagged, documented interface quirk (not a redesign)**: `get_positions()`
+  returns `list[Position]` per the frozen §3.2 signature even though broker-account-level
+  positions have no per-strategy breakdown (§2.2's `broker_positions` table has no
+  `strategy_id` column at all) — `PaperBroker` fills `strategy_id=""` for its own positions
+  and documents why inline.
+- `brokers/__init__.py`: `BROKER_REGISTRY: dict[str, type[Broker]]` + `get_broker(name,
+  config) -> Broker`, exactly as named in `design.md` §1's tree comment. Only `"paper"` is
+  registered — `"ibkr"` is WP13's append-only addition, `brokers/ibkr.py` not created here.
+- `order_engine.py`: `OrderEngine(broker)` — `submit(orders)` is idempotent by `order_id`
+  (a repeated `order_id` across calls is a no-op, not a second broker order), nets orders
+  sharing an `instrument_id` into one broker-facing `Order` (signed-size sum; `Side.BUY` if
+  net positive else `SELL`), cancels a net-to-zero group without ever calling
+  `broker.place_order`, and registers itself via `broker.on_fill` to split an incoming `Fill`
+  back across the contributing internal orders by weighted original `requested_qty` — verified
+  against `plan.md`'s own worked example (1 : 0.5 weights, a 30%-filled net order splitting
+  into 0.3/0.15, not two independently-recomputed 30% fills). Each contributing `Order.status`
+  becomes `PARTIAL`/`FILLED` relative to *its own* requested size (correct: if netting against
+  an offsetting strategy shrinks what's actually sent to the broker, neither side's full
+  request was filled, even once the broker order itself is 100% filled). **In-memory/DB-free**
+  by design — like WP4's backtester, it holds no Postgres connection; persisting `orders`/
+  `fills` rows during live/paper trading is the orchestration loop's job (WP11, which depends
+  on WP8 and will consume `OrderEngine` as its in-memory component), not assigned to this WP.
+- Tests use a `FakeBroker` test double (in `test_order_engine.py`, not exported) that never
+  auto-fills, specifically so partial/delayed fills can be driven explicitly to exercise the
+  netting/allocation math in isolation from `PaperBroker`'s own (separately-tested)
+  synchronous-fill behavior. No Postgres needed by any WP8 test.
+- `uv sync --all-packages`: clean, 1 new workspace member resolved (`quant-execution`,
+  already a declared root-workspace member from WP0's scaffolding). `ruff check .`: one
+  import-order finding in `test_broker.py`, fixed via `ruff check --fix`; clean after.
+  `mypy quant` (strict): clean, 32 source files. `uv run pytest`: 93 passed, 7 skipped (same
+  pre-existing `pg_conn`-dependent skips as WP1-WP6, no Postgres container up in this
+  session) — 13 of the 93 are this WP's new tests.
+- `main` had not moved since the worktree was branched (`712b7bd`, verified via `git log`),
+  so no rebase was needed before merging. Full verification (sync, ruff, mypy, pytest)
+  re-run on `main` after the merge — all clean, same 93 passed/7 skipped.
+- **Unblocks**: **WP13** — it only ever needed the `Broker` ABC frozen in §3.2, now
+  implemented and tested, not the rest of WP8's internals. WP11 still also needs WP9/WP10.
 
 All other WPs not listed above: **NOT STARTED**.
