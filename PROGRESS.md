@@ -9,14 +9,13 @@ WP's row (and the row of a WP you're explicitly unblocking by completing yours);
 unclaimed) · `IN_PROGRESS` (a worktree/branch exists, work underway) · `IN_REVIEW` (PR open,
 local verification in §3 of `CLAUDE.md` passed) · `COMPLETE` (merged to `main`, CI green).
 
-As of now: WP0, WP1, WP2, WP3, WP4, WP5, WP6 and WP8 are merged to `main`. `design.md` and
-`plan.md` are final; `CLAUDE.md` exists. WP9 is `READY` — see the Wave 1 execution
-order in §2. WP1's `replay.py` interface (`Replay.get_ticks`, returning `list[Tick]`) is
-frozen for WP4/WP5. WP2's `features.py` interface (`rolling_moving_average`/
-`rolling_volatility`, windowed `Decimal | None`) was frozen for WP3's `ma_vol.py`. WP3's
-`Strategy` ABC (`base.py`) and `MAVolStrategy` (`ma_vol.py`) are now complete and frozen for
-WP4/WP5/WP11 — WP4 and WP5 were `READY` (both were `BLOCKED` on WP1+WP3; WP1 was already
-`COMPLETE`). **WP4 is now `COMPLETE`**: `quant_backtest_event`'s
+As of now: WP0, WP1, WP2, WP3, WP4, WP5, WP6, WP8 and WP9 are merged to `main`. `design.md`
+and `plan.md` are final; `CLAUDE.md` exists. WP1's `replay.py` interface (`Replay.get_ticks`,
+returning `list[Tick]`) is frozen for WP4/WP5. WP2's `features.py` interface
+(`rolling_moving_average`/`rolling_volatility`, windowed `Decimal | None`) was frozen for
+WP3's `ma_vol.py`. WP3's `Strategy` ABC (`base.py`) and `MAVolStrategy` (`ma_vol.py`) are now
+complete and frozen for WP4/WP5/WP11 — WP4 and WP5 were `READY` (both were `BLOCKED` on
+WP1+WP3; WP1 was already `COMPLETE`). **WP4 is now `COMPLETE`**: `quant_backtest_event`'s
 `run_backtest`/`run_backtest_from_replay` and `backtest/event/tests/test_no_lookahead.py`
 are merged to `main`. **WP5 is now `COMPLETE`**: `quant_backtest_vector`'s vectorized MA/vol
 screener (`run_vector_backtest`/`run_vector_backtest_from_replay`) is merged to `main`.
@@ -29,7 +28,10 @@ idempotent/netting `OrderEngine` are merged to `main` — **WP13 is now unblocke
 ever needed the `Broker` ABC frozen in §3.2, now implemented and tested). **WP13 is now
 `COMPLETE`**: `quant_execution.brokers.ibkr`'s `IBKRBroker` is merged to `main` —
 **WP14 is now unblocked** (it needed WP13 + WP8, both done; WP18 still also needs WP10,
-so it stays `BLOCKED`).
+so it stays `BLOCKED`). **WP9 is now `COMPLETE`**: `quant_portfolio`'s `Portfolio` virtual
+ledger (`check_feasibility`, `record_fill`, `get_ledger`, plus the non-frozen `create_ledger`
+seeding helper) is merged to `main` — **WP10 is now unblocked** (it only ever needed WP9's
+`Portfolio` interface, now implemented and tested).
 
 ---
 
@@ -46,9 +48,9 @@ so it stays `BLOCKED`).
 | WP6 — Evaluation metrics | COMPLETE | `wp6-evaluation-metrics` (merged) | WP0 | none |
 | WP7 — Sweep harness | BLOCKED | — | WP4, WP5, WP6, WP21 | WP4/WP5/WP6 done; waiting on WP21 |
 | WP8 — Execution/Broker | COMPLETE | `wp8-execution-broker` (merged) | WP0 | none |
-| WP9 — Portfolio | READY | — | WP0 | none |
-| WP10 — Risk | BLOCKED | — | WP9 | waiting on WP9 |
-| WP11 — Orchestration loop | BLOCKED | — | WP3, WP8, WP9, WP10 | waiting on all four; pair recommended (`plan.md` line 213) |
+| WP9 — Portfolio | COMPLETE | `wp9-portfolio` (merged) | WP0 | none |
+| WP10 — Risk | READY | — | WP9 | none — WP9 is `COMPLETE`, `Portfolio` interface is frozen/implemented |
+| WP11 — Orchestration loop | BLOCKED | — | WP3, WP8, WP9, WP10 | WP3/WP8/WP9 done; waiting on WP10; pair recommended (`plan.md` line 213) |
 | WP12 — Live eval + CLI monitoring | BLOCKED | — | WP6, WP11 | waiting on WP6, WP11 |
 | WP13 — Symbol mapping + `IBKRBroker` | COMPLETE | `wp13-ibkr-broker` (merged) | WP8 | none |
 | WP14 — Reconciliation | READY | — | WP13, WP8 | none — WP13 and WP8 are both `COMPLETE` |
@@ -197,10 +199,10 @@ here is ambiguous.
 - [x] `order_engine.py`: idempotent by `order_id`, handles the many-orders-to-one-broker-order
   netting split described in §2.2's `fills` table note.
 
-**WP9 — Portfolio** (§3.3)
-- `ledger.py`: `check_feasibility` clamps only, never scales up; `record_fill`,
+**WP9 — Portfolio** (§3.3) — checked off, see §4 below
+- [x] `ledger.py`: `check_feasibility` clamps only, never scales up; `record_fill`,
   `get_ledger` per §3.3.
-- Reinvestment rule implemented per `plan.md`'s decision 6.
+- [x] Reinvestment rule implemented per `plan.md`'s decision 6.
 
 **WP10 — Risk** (§3.3)
 - `engine.py`: `check` scales down only, never up; `is_halted()` reads open `risk_events`
@@ -671,5 +673,83 @@ here is ambiguous.
 - **Unblocks**: **WP14** — it needed WP13 + WP8's order engine, both now done, so it's
   `READY`. **WP18** still also needs WP10 (not done yet), so it stays `BLOCKED` on that
   alone.
+
+**WP9** (branch `wp9-portfolio`, merged to `main`) — `COMPLETE`, 2026-12-17:
+- Added `quant/portfolio/src/quant_portfolio/ledger.py` and
+  `quant/portfolio/tests/test_ledger.py` only, plus `quant_portfolio/__init__.py`
+  (previously empty) re-exporting `Portfolio`/`StrategyLedger` — same pattern WP6 used for
+  `quant_evaluation/__init__.py`. No `pyproject.toml` change needed: `ledger.py` imports
+  `sqlalchemy.engine.Connection` directly, the same way `quant_data/registry.py` does without
+  declaring `sqlalchemy` itself — it's pulled in transitively via `quant-common`'s own
+  dependency, already present in the shared workspace env. No other module's files touched.
+- `ledger.py`: `StrategyLedger` (not a `common/` type — not in §2.1's frozen list, so it's
+  defined locally here, same precedent as WP6's `Metrics`/`MonteCarloResult` living in
+  `quant_evaluation.metrics` rather than `common/`) mirrors `strategy_ledgers`'s columns
+  exactly. `Portfolio.__init__(self, conn: Connection)` holds a caller-owned `Connection`
+  (same ownership pattern as `quant_data/registry.py` — this module never owns connection
+  lifecycle). **Frozen-interface gap, resolved with the user before implementation** (not
+  silently assumed, per `CLAUDE.md` §1): `record_fill(fill: Fill)` only receives a `Fill`
+  (`fill_id`, `order_id`, `qty`, `price`, `fill_time`) — no `strategy_id`/`instrument_id`/
+  `side` — so it looks those up by querying `orders` via `fill.order_id` (a precondition:
+  WP11's future orchestration loop persists the order row before calling `record_fill`;
+  raises `ValueError` if the order isn't found, exercised by a dedicated test).
+- **Reinvestment formula, confirmed with the user this session** (plan.md decision 6 says a
+  configurable factor applies to "realized profit growth," not flat compounding, but doesn't
+  say how losses behave): `initial_allocation` is derived as `cash_gbp - realized_pnl_gbp`
+  (no new column needed — `cash_gbp` only ever moves by realized P&L in this ledger).
+  `available_pot = initial_allocation + realized_pnl_gbp` when `realized_pnl_gbp < 0` (a loss
+  reduces the tradeable pot dollar-for-dollar — real capital is gone), else
+  `available_pot = initial_allocation + reinvestment_factor * realized_pnl_gbp` (only a
+  fraction of profit growth compounds back in). `check_feasibility` clamps
+  `abs(target_position.equity_value_gbp)` against this pot, scaling both `native_size` and
+  `equity_value_gbp` down by the same ratio when it's exceeded (sign preserved for shorts) —
+  never scales up, per §3.3's "clamps only" contract.
+- `create_ledger(strategy_id, initial_cash_gbp, reinvestment_factor)` — **confirmed with the
+  user as an acceptable small addition** alongside the frozen 3-method interface, to seed
+  `plan.md` decision 6's "fixed cash amount per strategy" starting point (same precedent as
+  WP1's `seed_default_instruments`/WP8's `get_broker`). Upserts, so re-seeding in tests is
+  idempotent.
+- `record_fill`'s position/P&L math: `new_net_qty = old_net_qty + signed_qty` always (signed
+  addition handles opening, adding, partial-closing and flip-through-zero uniformly); same
+  direction add → weighted-average cost basis, zero realized P&L; opposite direction →
+  realizes P&L only on the `min(abs(old), abs(new fill))` portion that actually closes
+  existing exposure, cost basis of any *same-signed* leftover is unchanged, and a
+  flip-through-zero's leftover opens fresh at the fill price. **Flagged assumption**
+  (documented in the module docstring, same pattern WP6 used for its own open modeling
+  questions — not a stop, since it only affects one derived, non-authoritative column):
+  `unrealized_pnl_gbp` has no live price feed reaching this interface (only `Fill`s, never
+  ticks), so after each fill it's replaced by the mark-to-that-fill's-price unrealized P&L of
+  *only the instrument just filled* — exact for a single-instrument strategy, and never used
+  by `check_feasibility`'s clamp (which only reads `realized_pnl_gbp`), so a multi-instrument
+  strategy's simplification here doesn't distort risk sizing.
+- Tests build `strategies`/`instruments`/`orders` rows directly via `quant_common.schema`
+  (no WP9 test precedent existed for this — `quant/common/tests/test_schema.py` explicitly
+  defers "end-to-end behaviour against a real Postgres...to whichever WP's tests actually
+  read/write these tables"), against the root `pg_conn` transactional fixture. Covers:
+  ledger create/get round-trip and the not-found `ValueError`; `record_fill`'s not-found
+  `ValueError`; opening, same-direction-add, partial-close, full-close and flip-through-zero
+  position scenarios with exact expected P&L/avg-price/unrealized figures; `check_feasibility`
+  passthrough-within-pot, never-scales-up, proportional clamp, and short-sign preservation;
+  and a dedicated two-strategy test proving the reinvestment asymmetry itself (a +200 profit
+  round-trip only grows the pot by `0.5 * 200`, a -300 loss round-trip reduces the pot by the
+  full 300 — asserted as exact `Decimal` values, not just incidental coverage from the fill
+  tests).
+- Brought up `docker compose up -d postgres`, applied `alembic upgrade head` against both
+  `DATABASE_URL` and `TEST_DATABASE_URL` (this session's local Postgres had no migrations
+  applied yet — first WP this session to need a live container up). `uv sync --all-packages`:
+  clean (via `py -3.13 -m uv`, same `PATH` workaround WP3-WP8 noted). `ruff check .`: 9 `E501`
+  findings (long lines from inlined `make_fill(...)` calls in the new test file, plus one in
+  `ledger.py`), fixed by wrapping/extracting; clean after. `mypy quant` (strict): clean, 33
+  source files. `uv run pytest`: **113 passed, 0 skipped** — with a live Postgres up this
+  session, the pre-existing `pg_conn`-dependent tests from WP0-WP8 (previously skipping in
+  every prior WP's session) ran for real too, not just WP9's own 13 new tests.
+- `main` moved to `6218889` (WP13, merged concurrently) while this worktree was in progress;
+  rebased `wp9-portfolio` onto it before merging — only conflict was in this file's own
+  narrative/status-table prose (both WPs' entries kept, see above), no overlap in actual
+  code (WP13 touched `quant/execution/`, this WP touched only `quant/portfolio/`). Full
+  verification (sync, ruff, mypy, pytest) re-run after the rebase — still clean, still 113
+  passed/0 skipped.
+- **Unblocks**: **WP10** — it only ever needed `Portfolio`'s interface frozen in §3.3, now
+  implemented and tested, not WP9's internals. WP11 still also needs WP10.
 
 All other WPs not listed above: **NOT STARTED**.
