@@ -41,7 +41,11 @@ also needs WP12, so it stays `BLOCKED` on that alone. **WP10 is now `COMPLETE`**
 `quant_risk.engine`'s `Risk` (`check`'s exposure clamp + drawdown auto-halt, `is_halted`) is
 merged to `main` — **WP11 is now unblocked** (it needed WP3/WP8/WP9/WP10, all done; pairing
 still recommended, `plan.md` line 213) and **WP18 is now unblocked** (it needed WP10 + WP13,
-both done).
+both done). **WP7 is now `COMPLETE`**: `quant_research.sweep`'s grid sweep
+(`run_grid_sweep`) and walk-forward harness (`run_walk_forward_sweep`) are merged to `main`,
+logging via WP21's `mlflow_sink.log_backtest_report` rather than a second MLflow
+integration — it has no listed dependents in `design.md` §6 (a terminal node), so nothing is
+newly unblocked by it.
 
 ---
 
@@ -56,7 +60,7 @@ both done).
 | WP4 — Event backtester | COMPLETE | `wp4-event-backtester` (merged) | WP1, WP3 | none |
 | WP5 — Vector backtester | COMPLETE | `wp5-vector-backtester` (merged) | WP1, WP3 | none |
 | WP6 — Evaluation metrics | COMPLETE | `wp6-evaluation-metrics` (merged) | WP0 | none |
-| WP7 — Sweep harness | READY | — | WP4, WP5, WP6, WP21 | none — WP4, WP5, WP6 and WP21 are all `COMPLETE` |
+| WP7 — Sweep harness | COMPLETE | `wp7-sweep-harness` (merged) | WP4, WP5, WP6, WP21 | none |
 | WP8 — Execution/Broker | COMPLETE | `wp8-execution-broker` (merged) | WP0 | none |
 | WP9 — Portfolio | COMPLETE | `wp9-portfolio` (merged) | WP0 | none |
 | WP10 — Risk | COMPLETE | `wp10-risk` (merged) | WP9 | none |
@@ -982,5 +986,82 @@ here is ambiguous.
   included alongside this WP's 6).
 - **Unblocks**: **WP7** — it needed WP4, WP5, WP6 and WP21, all now `COMPLETE`, so it's
   `READY`. WP16 still also needs WP12 (not done yet), so it stays `BLOCKED` on that alone.
+
+**WP7** (branch `wp7-sweep-harness`, merged to `main`) — `COMPLETE`, 2026-12-17:
+- Added `quant/research/src/quant_research/sweep.py` and
+  `quant/research/tests/test_sweep.py` only, plus `quant/research/pyproject.toml` gaining
+  direct dependencies on `quant-backtest-event`, `quant-evaluation`, `quant-reporting`,
+  `quant-strategy` (and the resulting `uv.lock` update) — the cross-cutting files this WP's
+  dependency change actually touches, per `CLAUDE.md` §1. No other module's files touched;
+  `quant_backtest_event`/`quant_backtest_vector`/`quant_evaluation`/`quant_reporting`/
+  `quant_strategy` are consumed only as already-frozen interfaces.
+- `design.md` §1 scopes this WP to `sweep.py` ("grid sweep + walk-forward mode, logs to
+  MLflow via WP21's `mlflow_sink.py`") without giving it a concrete signature (unlike the
+  frozen §3.x interfaces) — the shape below was designed here, consuming WP4/WP5/WP6/WP21 as
+  given, not re-opening any of them.
+- `sweep.py`: `run_grid_sweep(strategy_factory, param_grid, ticks, experiment_name) ->
+  list[SweepResult]` runs every cartesian-product combination of `param_grid` through
+  `quant_backtest_event.backtester.run_backtest` — the event backtester, not the vector one,
+  since `run_backtest` is generic over any `Strategy` subclass (the vector backtester is
+  `MAVolStrategy`-specific and explicitly documents itself as an approximate screener, not
+  the trusted path; plan.md task 2.12 leaves the backtester choice as "either"). Each
+  combination logs exactly one MLflow run: `mlflow.log_params` (stringified `Decimal`s),
+  `mlflow.log_metric` per `Metrics` field, then `quant_reporting.mlflow_sink
+  .log_backtest_report(run_id, metrics, result.fills)` — the one MLflow integration point,
+  reused rather than duplicated, per this WP's acceptance criterion.
+- **Flagged assumption, documented in the module docstring** (same "frozen signature doesn't
+  pin every input" situation WP6/WP9/WP10/WP21 already resolved for their own gaps):
+  `quant_evaluation.metrics.sharpe`/`sortino` take `returns: Sequence[Decimal]` with no
+  pinned granularity; this layer only has `BacktestResult.equity_curve` (one mark-to-market
+  entry per tick), so `_metrics_from_backtest` feeds them the curve's tick-to-tick deltas.
+  `pnl` = the curve's final value; `max_drawdown` over the curve itself; `win_rate` over
+  `result.fills`.
+- `run_walk_forward_sweep(strategy_factory, param_grid, ticks, train_window, test_window,
+  step, experiment_name) -> list[SweepResult]` (plan.md task 2.13, "rolling tune/test
+  windows"): slides a window over `ticks` using the same half-open `[start, end)` slicing
+  convention `Replay.get_ticks` already uses; per fold, runs the full grid on the train
+  slice, **selects the highest-train-Sharpe candidate** (flagged assumption — plan.md
+  doesn't pin a selection metric; Sharpe is the standard walk-forward tuning criterion and
+  was already a computed field), re-runs only that winner on the held-out test slice, and
+  logs one MLflow run per fold (test-window metrics, tagged with the fold's
+  train/test window boundaries).
+- **No `quant_strategy` hardcoding, but a real dependency on it**: the harness takes a
+  `strategy_factory: Callable[..., Strategy]` rather than hardcoding `MAVolStrategy`, so it
+  stays strategy-agnostic — but it still imports `quant_strategy.base.Strategy` for that
+  type (the same type `run_backtest` itself requires), so `quant-strategy` is a direct
+  dependency of `quant/research` after all, for the ABC type only, not a concrete strategy.
+- `test_sweep.py`: a local test-double `Strategy` (`_BuyOnceStrategy` — buys once on the
+  first tick it ever sees, `flip` controls direction) rather than a real
+  `quant_strategy.ma_vol.MAVolStrategy`, to keep each scenario's expected equity curve exactly
+  predictable. Covers: a 2x2 grid producing 4 distinct `SweepResult`s; a single-combination
+  run's logged MLflow params/metrics and `log_backtest_report`'s two artifacts
+  (`equity_curve.html`, `tear_sheet.html`) confirmed present via `MlflowClient.list_artifacts`
+  — proving "via WP21's sink, not a second ad-hoc integration" by test, not inspection; an
+  empty-ticks grid run never raising (zero pnl/win_rate/drawdown); a walk-forward run over a
+  monotonically-rising synthetic price series where the long candidate (`flip=1`) has
+  strictly higher train-window Sharpe than the short one in every fold, asserting both the
+  winning params per fold and the exact fold count (`train=10m, test=5m, step=5m` over a
+  30-minute series → 4 rolling folds, computed from the half-open-window arithmetic); and a
+  too-short series producing zero folds rather than raising. Needed the same
+  `MLFLOW_ALLOW_FILE_STORE=true` `monkeypatch` workaround `quant/reporting/tests
+  /test_mlflow_sink.py` (WP21) already found necessary for this installed mlflow version's
+  file-store "maintenance mode" — applied here via a module-local `autouse` fixture rather
+  than repeating it per test.
+- `docker compose up -d postgres` hit the same already-allocated-port situation WP9/WP10/WP13
+  noted (`quit-wp9-postgres-1`, a concurrent session's container, still up and healthy) —
+  removed this worktree's own `postgres` service container and pointed `DATABASE_URL`/
+  `TEST_DATABASE_URL` at that shared instance instead; `alembic upgrade head` against it was
+  a no-op (already at head). `uv sync --all-packages`: clean, all workspace members resolved.
+  `ruff check .`: one import-order finding in the new test file, fixed via `ruff check
+  --fix`; clean after. `mypy quant` (strict): one `no-any-return` finding (`run.info.run_id`
+  typed `Any` by mlflow's own incomplete stubs), fixed with an explicit `str(...)` at that
+  library boundary; clean after, 39 source files. `uv run pytest`: **159 passed, 0 skipped**
+  — 5 of the 159 are this WP's new tests (154 baseline carried over from WP10's last
+  recorded run, unchanged).
+- `main` had not moved since the worktree was branched (`7980e2b`, verified via `git
+  merge-base` against both `main` and `origin/main`), so no rebase was needed; merged via
+  fast-forward.
+- **Unblocks**: nothing — `design.md` §6's dependency graph has no WP depending on WP7; it's
+  a terminal node.
 
 All other WPs not listed above: **NOT STARTED**.
