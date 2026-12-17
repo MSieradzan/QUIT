@@ -44,6 +44,15 @@ dev = [
 ]
 
 [[package]]
+name = "aeventkit"
+version = "3.0.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/2c/ef/d7243c7634fcd40f8c080d4c606cfd4366b63cfeecb525d2551f16dd5295/aeventkit-3.0.1.tar.gz", hash = "sha256:906f850e18f3f88bb9eb02d1c9296a791ee02fa0db1a3c8568a086289f26145a", size = 33891, upload-time = "2026-10-19T13:05:08.306Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/41/d5/87ccf8fdbac60797b089f1442efc18f0a660ac6cebeaacf1b0307dac115f/aeventkit-3.0.1-py3-none-any.whl", hash = "sha256:b167b04317b80e4e9163445da44e843114adc74695aef32c515abd75a159efab", size = 37076, upload-time = "2026-10-19T13:05:07.324Z" },
+]
+
+[[package]]
 name = "aiohappyeyeballs"
 version = "2.7.1"
 source = { registry = "https://pypi.org/simple" }
@@ -219,6 +228,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/93/1c/00909e0fbebad2121d916fdcab044cae988146680e9ee4387ba25fef8747/alembic-1.20.1.tar.gz", hash = "sha256:83490def1f723413db5096591f7609ac52544805be93849170088ed04f5a2e0b", size = 2103576, upload-time = "2026-10-22T03:24:35.93Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/11/3c/8740f5b4e1bd57333e4f84265b9b6363da4f7cf70f5622dd1e2fde7a0bd5/alembic-1.20.1-py3-none-any.whl", hash = "sha256:9970712cfb81ea26c8658d378aaa5b8f6ff9146e5bb111d70497c164016cf598", size = 270355, upload-time = "2026-10-22T03:24:37.667Z" },
+]
+
+[[package]]
+name = "anest-asyncio"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/be/f4/e7e791f777b60a02baf8134a4d5ae3355a229716004742b7bd38bee40952/anest_asyncio-2.0.0.tar.gz", hash = "sha256:01f09e29bc48e47136319582c33bc07826450f033b285d89e01b271af73f0015", size = 10675, upload-time = "2026-10-14T23:59:53.144Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fe/d1/0d0985c664acf9e791ca27c622f7a75fb403d0801f6b888825862cc6713b/anest_asyncio-2.0.0-py3-none-any.whl", hash = "sha256:b9c866b7ca604d93360f579e0bb001f7560ccde06849bd7b0624ff011ffa288b", size = 9110, upload-time = "2026-10-14T23:59:51.867Z" },
 ]
 
 [[package]]
@@ -1245,6 +1263,22 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/40/18/ad867123eaa460f4056ee049f8151999d7789d9ce6357d552bdaf88440cc/hypothesis-6.173.2-pp312-pypy312_pp80-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:1a4eb9286c143a11826d67bed1dee540b3a9f1c711a730330c827df1f9f41db1", size = 1454535, upload-time = "2026-12-11T22:46:10.233Z" },
     { url = "https://files.pythonhosted.org/packages/65/85/5342605e1ff56951d3d065034151da6d7ba2f064595e6f8c96a7d781bd9b/hypothesis-6.173.2-pp312-pypy312_pp80-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:62caf11ee97ab2cc24141505a3a5f3004a2ed038d2288bb5905636891a383390", size = 1498458, upload-time = "2026-12-11T22:46:51.43Z" },
     { url = "https://files.pythonhosted.org/packages/8f/64/3f7d1ab78773802bf0a35b827e5c5d1e902adc5d386b2adf888461e20330/hypothesis-6.173.2-pp312-pypy312_pp80-win_amd64.whl", hash = "sha256:5e61218bb8b0deae0e35eda8b38ff5252a7f78655b868118c8f5aae255b406d1", size = 1022637, upload-time = "2026-12-11T22:47:28.746Z" },
+]
+
+[[package]]
+name = "ib-async"
+version = "3.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aeventkit" },
+    { name = "anest-asyncio" },
+    { name = "protobuf" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
+    { name = "tzdata" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c7/22/5419efdf748f51ffc661264f2a9c2c272adba942f718e2f2746456dd4282/ib_async-3.1.0.tar.gz", hash = "sha256:3d8027356d95f6a442ba78967c466aa23b9f19a2d3e455bf400a219ff689fcb4", size = 330555, upload-time = "2026-12-07T19:55:01.349Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/88/51/902b8605434e4764036413f0e46666e2f7d3b0b48b0db14fa3460c4391a0/ib_async-3.1.0-py3-none-any.whl", hash = "sha256:6d87d9a4c3b76a8d42cf9bfbb009e0f844cd47849bc9003df7c44af5a1c58900", size = 586273, upload-time = "2026-12-07T19:55:00.239Z" },
 ]
 
 [[package]]
@@ -3317,6 +3351,7 @@ name = "quant-execution"
 version = "0.1.0"
 source = { editable = "quant/execution" }
 dependencies = [
+    { name = "ib-async" },
     { name = "quant-common" },
     { name = "quant-portfolio" },
     { name = "quant-risk" },
@@ -3325,6 +3360,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "ib-async", specifier = ">=1.0" },
     { name = "quant-common", editable = "quant/common" },
     { name = "quant-portfolio", editable = "quant/portfolio" },
     { name = "quant-risk", editable = "quant/risk" },

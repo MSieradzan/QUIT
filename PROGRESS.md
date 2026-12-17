@@ -26,7 +26,10 @@ ever needed these output-type shapes, not WP6 finished, but WP6 finished first a
 remains `BLOCKED` — WP4, WP5 and WP6 are all done; it only still needs WP21. **WP8 is now
 `COMPLETE`**: `quant_execution`'s `Broker` ABC/`AccountState`, `PaperBroker`, and the
 idempotent/netting `OrderEngine` are merged to `main` — **WP13 is now unblocked** (it only
-ever needed the `Broker` ABC frozen in §3.2, now implemented and tested).
+ever needed the `Broker` ABC frozen in §3.2, now implemented and tested). **WP13 is now
+`COMPLETE`**: `quant_execution.brokers.ibkr`'s `IBKRBroker` is merged to `main` —
+**WP14 is now unblocked** (it needed WP13 + WP8, both done; WP18 still also needs WP10,
+so it stays `BLOCKED`).
 
 ---
 
@@ -47,8 +50,8 @@ ever needed the `Broker` ABC frozen in §3.2, now implemented and tested).
 | WP10 — Risk | BLOCKED | — | WP9 | waiting on WP9 |
 | WP11 — Orchestration loop | BLOCKED | — | WP3, WP8, WP9, WP10 | waiting on all four; pair recommended (`plan.md` line 213) |
 | WP12 — Live eval + CLI monitoring | BLOCKED | — | WP6, WP11 | waiting on WP6, WP11 |
-| WP13 — Symbol mapping + `IBKRBroker` | READY | — | WP8 | none — WP8 is `COMPLETE`, `Broker` ABC is frozen/implemented |
-| WP14 — Reconciliation | BLOCKED | — | WP13, WP8 | waiting on WP13 |
+| WP13 — Symbol mapping + `IBKRBroker` | COMPLETE | `wp13-ibkr-broker` (merged) | WP8 | none |
+| WP14 — Reconciliation | READY | — | WP13, WP8 | none — WP13 and WP8 are both `COMPLETE` |
 | WP15 — Broker fault-tolerance suite | BLOCKED | — | WP13, WP14 | waiting on WP13, WP14 |
 | WP16 — FastAPI backend | BLOCKED | — | WP12, WP21 | waiting on WP12, WP21 |
 | WP17 — React/TS dashboard | BLOCKED | — | WP16 | waiting on WP16 |
@@ -588,5 +591,85 @@ here is ambiguous.
   re-run on `main` after the merge — all clean, same 93 passed/7 skipped.
 - **Unblocks**: **WP13** — it only ever needed the `Broker` ABC frozen in §3.2, now
   implemented and tested, not the rest of WP8's internals. WP11 still also needs WP9/WP10.
+
+**WP13** (branch `wp13-ibkr-broker`, merged to `main`) — `COMPLETE`, 2026-12-17:
+- **Finding before implementation**: `broker_symbol_map` (§2.2, PK `(instrument_id,
+  broker_name)`) was already created by WP0's `0001_initial_schema` migration and already
+  defined in `quant_common/schema.py` exactly as specified — no new migration was needed or
+  added; this WP's actual remaining scope was the `IBKRBroker` implementation and its symbol
+  translation logic.
+- Added `quant/execution/src/quant_execution/brokers/ibkr.py` and
+  `quant/execution/tests/brokers/test_ibkr.py` only, plus one append-only import + registry
+  line in `quant/execution/src/quant_execution/brokers/__init__.py`
+  (`"ibkr": IBKRBroker`), `ib_async>=1.0` added to `quant/execution/pyproject.toml`'s
+  dependencies (and the resulting `uv.lock` update), and `IBKR_HOST`/`IBKR_PORT`/
+  `IBKR_CLIENT_ID` placeholder keys added to `.env.example`. No other module's files touched;
+  `broker.py`/`order_engine.py`/`paper.py`/`reconciliation.py`/`loop.py` untouched.
+- `ibkr.py`: `IBKRBroker(Broker)` — **exactly** the 5 ABC methods (`place_order`,
+  `cancel_order`, `get_positions`, `get_account_state`, `on_fill`) plus `__init__`, no other
+  public method, per `CLAUDE.md` §2. Connection lifecycle (the `ib_async.IB` client's
+  `connect` call, `execDetailsEvent` wiring) is constructor-internal — no public
+  `disconnect`/`reconnect`; reconnect-on-failure is left to WP15's fault-tolerance scope, not
+  this one. `IBKRConfig` (frozen dataclass: `host`, `port`, `client_id`, `db_conn: Connection`,
+  `ib_factory: Callable[[], IBClient] = ibapi.IB`) follows the same two established patterns
+  this codebase already uses: a caller-provided `Connection` for Postgres access
+  (`quant_data/registry.py`'s pattern) and a constructor-injectable client factory for
+  testability (`PaperBroker`/`PriceModel`'s pattern) — `ib_factory` defaults to the real
+  `ib_async.IB` and is overridden by tests with a `FakeIB` double, so no real IB Gateway
+  connection is needed anywhere in this WP's own tests.
+- **Symbol translation** (§3.6): `place_order`/`get_positions` resolve/reverse-resolve
+  `Instrument.id <-> broker_symbol` via a query joining `broker_symbol_map` and `instruments`
+  (filtered to `broker_name="ibkr"`) — never a hardcoded mapping. `place_order` raises
+  `KeyError` when no mapping row exists rather than silently falling back to anything.
+  Contract-building is an internal, IBKR-specific quirk (§3.9): `InstrumentClass.FX` ->
+  `ib_async.Forex(broker_symbol)` (e.g. `"EURUSD"`); crypto -> `ib_async.Crypto(base, "PAXOS",
+  quote)` split from a `"BASE/QUOTE"`-shaped `broker_symbol` (e.g. `"BTC/USDT"`) — each
+  broker is free to store whatever symbol shape it actually needs in `broker_symbol_map`,
+  per design.md's intent for that table.
+- Verified `ib_async`'s actual installed API (`IB.connect`/`placeOrder`/`cancelOrder`/
+  `positions`/`accountSummary`/`openTrades`, `Forex`/`Crypto`/`MarketOrder`,
+  `Execution`/`Fill`/`Position`/`AccountValue`'s real fields, `execDetailsEvent`'s
+  `(trade, fill)` signature) by inspecting the installed package directly rather than
+  assuming names from memory, per the plan's execution-time check. Notably, `ib_async`
+  already types order quantities/fill prices/position sizes as `Decimal | None` (not
+  `float`), so almost no float-boundary cast was needed at all — only `AccountValue.value`
+  (a `str`) needed `Decimal(...)`.
+- `order.side.value.upper()` + `order.requested_qty` (passed straight through as `Decimal`,
+  `ib_async.MarketOrder` accepts `Decimal` natively) build the `ib_async.Order`, with
+  `orderRef = order.order_id` stamped for traceability/future reconciliation — full
+  idempotent-retry-on-reconnect handling is explicitly WP15's fault-tolerance scope, not
+  built here.
+- `get_positions`/`get_account_state` reuse `Position(strategy_id="", ...)` for the same
+  documented reason `PaperBroker.get_positions` already does (`broker_positions` has no
+  per-strategy breakdown), and map `accountSummary()`'s `TotalCashValue`/`NetLiquidation`/
+  `MaintMarginReq` tags into `AccountState`.
+- `test_ibkr.py`: a `FakeIB` test double (records calls, no network) covering: connects on
+  construction; `place_order` resolves the right contract type for both FX and crypto and
+  stamps `orderRef`; `place_order` raises without a mapping row; `cancel_order` cancels a
+  matching open trade and no-ops otherwise; `get_positions` maps a known symbol back to its
+  `instrument_id` and skips an unmapped one; `get_account_state` maps fake account-summary
+  tags; `on_fill` receives a correctly-mapped `Fill` when the fake fires `execDetailsEvent`.
+  Seeds real `instruments`/`broker_symbol_map` rows via the `pg_conn` fixture (not a mock of
+  the schema), same style `quant_data/tests/test_registry.py` already uses.
+- **Shared-infra note**: `quant_test`'s Postgres container (`docker compose up -d postgres`,
+  already running — apparently brought up by a concurrent WP9 worktree session, visible as
+  container `quit-wp9-postgres-1`) had no migrations applied yet when this WP's tests were
+  first run (`relation "instruments" does not exist`, also failing WP1's pre-existing
+  registry tests for the same reason — not caused by this WP). Ran `alembic upgrade head`
+  against `TEST_DATABASE_URL` (idempotent, additive, needed by every agent's tests against
+  this shared container, not specific to WP13) — fixed both the pre-existing WP1 failures and
+  this WP's own DB-backed tests; no container was restarted or recreated.
+- `uv sync --all-packages`: clean, `ib_async` (and its own transitive deps, e.g. `eventkit`)
+  resolved. `ruff check .`: a handful of `E501` line-length findings in the new files, fixed;
+  clean after. `mypy quant` (strict): clean, 33 source files — `ib_async` ships its own
+  inline types, so no `ignore_missing_imports` override was needed. `uv run pytest`: 108
+  passed (0 skipped, since the shared Postgres container was up and migrated in this
+  session) — 8 of the 108 are this WP's new tests.
+- `main` had not moved since the worktree was branched (`b2dc714`, verified via `git
+  rev-parse`/`git log`), so no rebase was needed before merging. Full verification (sync,
+  ruff, mypy, pytest) re-run on `main` after the merge.
+- **Unblocks**: **WP14** — it needed WP13 + WP8's order engine, both now done, so it's
+  `READY`. **WP18** still also needs WP10 (not done yet), so it stays `BLOCKED` on that
+  alone.
 
 All other WPs not listed above: **NOT STARTED**.
