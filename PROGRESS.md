@@ -37,7 +37,11 @@ plus the non-frozen `record_discrepancies`/`get_open_discrepancies` persistence 
 merged to `main` — **WP15 is now unblocked** (it needed WP13 + WP14, both done). **WP21 is
 now `COMPLETE`**: `quant_reporting`'s `artifacts.py`/`mlflow_sink.py` are merged to `main` —
 **WP7 is now unblocked** (it only ever needed WP4, WP5, WP6 and WP21, all done). WP16 still
-also needs WP12, so it stays `BLOCKED` on that alone.
+also needs WP12, so it stays `BLOCKED` on that alone. **WP10 is now `COMPLETE`**:
+`quant_risk.engine`'s `Risk` (`check`'s exposure clamp + drawdown auto-halt, `is_halted`) is
+merged to `main` — **WP11 is now unblocked** (it needed WP3/WP8/WP9/WP10, all done; pairing
+still recommended, `plan.md` line 213) and **WP18 is now unblocked** (it needed WP10 + WP13,
+both done).
 
 ---
 
@@ -55,15 +59,15 @@ also needs WP12, so it stays `BLOCKED` on that alone.
 | WP7 — Sweep harness | READY | — | WP4, WP5, WP6, WP21 | none — WP4, WP5, WP6 and WP21 are all `COMPLETE` |
 | WP8 — Execution/Broker | COMPLETE | `wp8-execution-broker` (merged) | WP0 | none |
 | WP9 — Portfolio | COMPLETE | `wp9-portfolio` (merged) | WP0 | none |
-| WP10 — Risk | READY | — | WP9 | none — WP9 is `COMPLETE`, `Portfolio` interface is frozen/implemented |
-| WP11 — Orchestration loop | BLOCKED | — | WP3, WP8, WP9, WP10 | WP3/WP8/WP9 done; waiting on WP10; pair recommended (`plan.md` line 213) |
+| WP10 — Risk | COMPLETE | `wp10-risk` (merged) | WP9 | none |
+| WP11 — Orchestration loop | READY | — | WP3, WP8, WP9, WP10 | none — WP3/WP8/WP9/WP10 all `COMPLETE`; pair recommended (`plan.md` line 213) |
 | WP12 — Live eval + CLI monitoring | BLOCKED | — | WP6, WP11 | waiting on WP6, WP11 |
 | WP13 — Symbol mapping + `IBKRBroker` | COMPLETE | `wp13-ibkr-broker` (merged) | WP8 | none |
 | WP14 — Reconciliation | COMPLETE | `wp14-reconciliation` (merged) | WP13, WP8 | none |
 | WP15 — Broker fault-tolerance suite | READY | — | WP13, WP14 | none — WP13 and WP14 are both `COMPLETE` |
 | WP16 — FastAPI backend | BLOCKED | — | WP12, WP21 | WP21 done; waiting on WP12 |
 | WP17 — React/TS dashboard | BLOCKED | — | WP16 | waiting on WP16 |
-| WP18 — Emergency controls | BLOCKED | — | WP10, WP13 | waiting on WP10, WP13 |
+| WP18 — Emergency controls | READY | — | WP10, WP13 | none — WP10 and WP13 are both `COMPLETE` |
 | WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on all six |
 | WP20 — Scale-out | BLOCKED | — | WP17, WP19 | waiting on WP17, WP19 |
 | WP21 — Reporting/artifacts | COMPLETE | `wp21-reporting-artifacts` (merged) | WP0, WP6 | none |
@@ -758,6 +762,88 @@ here is ambiguous.
   passed/0 skipped.
 - **Unblocks**: **WP10** — it only ever needed `Portfolio`'s interface frozen in §3.3, now
   implemented and tested, not WP9's internals. WP11 still also needs WP10.
+
+**WP10** (branch `wp10-risk`, merged to `main`) — `COMPLETE`, 2026-12-17:
+- Added `quant/risk/src/quant_risk/engine.py` and `quant/risk/tests/test_engine.py` only
+  (`quant/risk/tests/` didn't exist yet), plus filling in the previously-empty
+  `quant/risk/src/quant_risk/__init__.py` to re-export `Risk` — same pattern
+  `quant_portfolio/__init__.py` uses for `Portfolio`. No `pyproject.toml` change needed:
+  `engine.py` imports `sqlalchemy` + `quant_common.schema` directly, both already reachable
+  transitively via `quant-common`, the same way `quant_portfolio/ledger.py` does. No other
+  module's files touched.
+- **Three design gaps, confirmed with the user before implementation** (same
+  "confirmed with the user" precedent WP9 used for its own reinvestment-formula gap —
+  `design.md` §3.3 only says `Risk.check` scales down against "account-level exposure";
+  `plan.md` task 3.6 says "global exposure/**drawdown** limits," both; neither pins down a
+  drawdown basis or what writes an automatic halt):
+  1. **Scope**: enforce both a gross-exposure cap (clamp-only, never up) *and* a
+     drawdown-based auto-halt — not exposure-only.
+  2. **Drawdown basis**: drawdown-from-initial-capital, not a persisted peak/high-water-mark
+     — `design.md`'s schema (frozen, §2.2) has no column for a peak and this WP isn't adding
+     one. `total_initial = sum(cash_gbp - realized_pnl_gbp)` and
+     `total_current = sum(cash_gbp + unrealized_pnl_gbp)` across every `strategy_ledgers` row
+     give both figures from state that already exists (same derivation
+     `quant_portfolio/ledger.py` already uses for `initial_allocation`).
+  3. **Auto-halt mechanism**: on a breach, `check()` itself inserts one `risk_events` row
+     (`scope="global"`, `reason="drawdown_breach"`, `action="halt_new_orders"`,
+     `cleared_at=NULL`) — the same mechanism a manual halt (WP18's future
+     `quant control halt`) will use, so `is_halted()` reads automatic and manual halts back
+     identically, by construction (`design.md` §3.8). Idempotent: `is_halted()` short-circuits
+     `check()` before the drawdown check runs again, so a persisting breach never inserts a
+     second row.
+- `engine.py`: `Risk(conn, max_gross_exposure_gbp, max_drawdown_pct)` — the two limits are
+  constructor config, not part of the frozen §3.3 interface, same precedent as WP9's
+  `Portfolio.create_ledger`/WP8's `get_broker` config params. `check()` order: (1) if
+  `is_halted()`, return the position scaled to zero outright; (2) else clamp against aggregate
+  gross exposure (`sum(abs(net_qty * avg_price))` over every `positions` row, all strategies,
+  plus the incoming request — `avg_price` is GBP-denominated per `quant_portfolio/ledger.py`'s
+  own documented assumption) via the same proportional-scale-down `replace(...)` shape
+  `Portfolio.check_feasibility` uses, just account-wide instead of per-strategy; (3) if
+  aggregate drawdown then breaches `max_drawdown_pct`, open the risk event and zero the
+  (already-clamped) result; (4) else return the exposure-clamped result. `is_halted()` checks
+  only `scope="global"` open rows — the frozen signature takes no `strategy_id`, so a
+  strategy-scoped row (nothing writes one yet) can't sensibly be checked here.
+- **Explicit non-goal, documented in the module docstring**: the Portfolio-vs-Risk precedence
+  config `design.md` §3.3 and `plan.md` decision 7 describe belongs in `execution/loop.py`
+  (WP11, not frozen anywhere yet) — not implemented here. `check()` makes no assumption about
+  whether `Portfolio.check_feasibility` already ran on the `target_position` it's handed, which
+  is what leaves room for a precedence config later without touching this file — satisfies
+  `PROGRESS.md`'s "precedence is a config value, not hardcoded ordering" line without building
+  WP11's loop.
+- Tests build `instruments`/`strategies`/`positions`/`strategy_ledgers`/`risk_events` rows
+  directly via `quant_common.schema` (no `quant_portfolio` dependency added — `quant/risk/`
+  only depends on `quant-common`), against the root `pg_conn` fixture, using
+  `quant_common.testing.make_target_position`. Covers: clean pass-through within both limits;
+  proportional exposure clamp against other strategies' existing positions (never scales up);
+  short-sign preserved when clamping; scale-to-exactly-zero when headroom is already exhausted;
+  a drawdown breach zeroing the request and opening exactly one `risk_events` row with the
+  right columns; a second `check()` call during a persisting breach not opening a second row;
+  `is_halted()` false with no rows, true once one exists; a manually-inserted
+  `scope="global", reason="manual"` row tripping `is_halted()`/zeroing `check()` identically to
+  an automatic one (proving the shared-mechanism claim by test, not by inspection); a
+  `scope="strategy"` row *not* tripping `is_halted()`; and a `cleared_at`-set row not tripping
+  it either.
+- `docker compose up -d postgres` found port 5432 already bound by a concurrent agent's
+  `quit-wp9-postgres-1` container (still up and healthy) — removed this worktree's own
+  `postgres` service container rather than fighting over the port, and pointed
+  `DATABASE_URL`/`TEST_DATABASE_URL` at that shared instance instead (same shared-container
+  situation WP13's entry already noted). Applied `alembic upgrade head` against
+  `TEST_DATABASE_URL` (idempotent, no new migration needed — this WP adds no schema).
+  `uv sync --all-packages`: clean. `ruff check .`: clean, no findings. `mypy quant` (strict):
+  clean, 36 source files. `uv run pytest`: 148 passed, 0 skipped — 10 of the 148 are this WP's
+  new tests (two test-authoring bugs caught and fixed before this run: three tests originally
+  reused the default `EUR/USD` instrument for both the "other strategy" and the strategy under
+  test, hitting a real `instruments_pkey` collision — fixed by seeding the other strategy's
+  position under `GBP/USD` instead, same two-instrument pattern WP9's own
+  `test_reinvestment_factor_applies_only_to_profit_not_loss` already uses).
+- `main` moved to `8030d5a` (WP21, merged concurrently) while this worktree was in progress;
+  rebased `wp10-risk` onto it before merging — clean rebase, no conflicts (WP21 touched only
+  `quant/reporting/`, this WP touched only `quant/risk/`). Full verification (sync, migrate,
+  ruff, mypy, pytest) re-run after the rebase — all clean, 154 passed/0 skipped (the 6 extra
+  passes over the pre-rebase 148 are WP21's own tests, now present on top of `main`).
+- **Unblocks**: **WP11** (orchestration loop) — it needed WP3/WP8/WP9/WP10, all now
+  `COMPLETE` (pairing still recommended, `plan.md` line 213). **WP18** (emergency controls) —
+  it needed WP10 + WP13, both now `COMPLETE`.
 
 **WP14** (branch `wp14-reconciliation`, merged to `main` at `e457b00`) — `COMPLETE`,
 2026-12-17:
