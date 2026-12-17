@@ -9,16 +9,19 @@ WP's row (and the row of a WP you're explicitly unblocking by completing yours);
 unclaimed) · `IN_PROGRESS` (a worktree/branch exists, work underway) · `IN_REVIEW` (PR open,
 local verification in §3 of `CLAUDE.md` passed) · `COMPLETE` (merged to `main`, CI green).
 
-As of now: WP0, WP1, WP2 and WP3 are merged to `main`. `design.md` and `plan.md` are final;
-`CLAUDE.md` exists. WP6, WP8, WP9 (and WP21, once WP6's output-type shapes are frozen) are
-`READY` — see the Wave 1 execution order in §2. WP1's `replay.py` interface (`Replay.get_ticks`,
-returning `list[Tick]`) is frozen for WP4/WP5. WP2's `features.py` interface
-(`rolling_moving_average`/`rolling_volatility`, windowed `Decimal | None`) was frozen for
-WP3's `ma_vol.py`. WP3's `Strategy` ABC (`base.py`) and `MAVolStrategy` (`ma_vol.py`) are now
-complete and frozen for WP4/WP5/WP11 — WP4 and WP5 were `READY` (both were `BLOCKED`
-on WP1+WP3; WP1 was already `COMPLETE`). **WP4 is now `COMPLETE`**: `quant_backtest_event`'s
-`run_backtest`/`run_backtest_from_replay` and `backtest/event/tests/test_no_lookahead.py` are
-merged to `main`. WP7 remains `BLOCKED` (still needs WP5, WP6, WP21).
+As of now: WP0, WP1, WP2, WP3, WP4 and WP6 are merged to `main`. `design.md` and `plan.md`
+are final; `CLAUDE.md` exists. WP8, WP9 are `READY` — see the Wave 1 execution order in §2.
+WP1's `replay.py` interface (`Replay.get_ticks`, returning `list[Tick]`) is frozen for
+WP4/WP5. WP2's `features.py` interface (`rolling_moving_average`/`rolling_volatility`,
+windowed `Decimal | None`) was frozen for WP3's `ma_vol.py`. WP3's `Strategy` ABC (`base.py`)
+and `MAVolStrategy` (`ma_vol.py`) are now complete and frozen for WP4/WP5/WP11 — WP4 and WP5
+were `READY` (both were `BLOCKED` on WP1+WP3; WP1 was already `COMPLETE`). **WP4 is now
+`COMPLETE`**: `quant_backtest_event`'s `run_backtest`/`run_backtest_from_replay` and
+`backtest/event/tests/test_no_lookahead.py` are merged to `main`. **WP6 is now
+`COMPLETE`**: `quant_evaluation.metrics`'s full function set is merged to `main`, and
+`Metrics`/`MonteCarloResult` are frozen — **WP21 is now unblocked** (it only ever needed
+these output-type shapes, not WP6 finished, but WP6 finished first anyway). WP7 remains
+`BLOCKED` (still needs WP5 and WP21; WP6 is done).
 
 ---
 
@@ -32,8 +35,8 @@ merged to `main`. WP7 remains `BLOCKED` (still needs WP5, WP6, WP21).
 | WP3 — Strategy | COMPLETE | `wp3-strategy` (merged) | WP2 | none |
 | WP4 — Event backtester | COMPLETE | `wp4-event-backtester` (merged) | WP1, WP3 | none |
 | WP5 — Vector backtester | READY | — | WP1, WP3 | none |
-| WP6 — Evaluation metrics | READY | — | WP0 | none; see note below re: `Metrics`/`MonteCarloResult` shapes |
-| WP7 — Sweep harness | BLOCKED | — | WP4, WP5, WP6, WP21 | waiting on all four |
+| WP6 — Evaluation metrics | COMPLETE | `wp6-evaluation-metrics` (merged) | WP0 | none |
+| WP7 — Sweep harness | BLOCKED | — | WP4, WP5, WP6, WP21 | waiting on WP5, WP21 (WP4, WP6 done) |
 | WP8 — Execution/Broker | READY | — | WP0 | none |
 | WP9 — Portfolio | READY | — | WP0 | none |
 | WP10 — Risk | BLOCKED | — | WP9 | waiting on WP9 |
@@ -47,13 +50,7 @@ merged to `main`. WP7 remains `BLOCKED` (still needs WP5, WP6, WP21).
 | WP18 — Emergency controls | BLOCKED | — | WP10, WP13 | waiting on WP10, WP13 |
 | WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on all six |
 | WP20 — Scale-out | BLOCKED | — | WP17, WP19 | waiting on WP17, WP19 |
-| WP21 — Reporting/artifacts | READY | — | WP0, WP6 | only needs WP6's *output types* frozen, not WP6 finished — see note below; coordinate with whoever starts WP6 |
-
-> **Note on WP6/WP21:** `design.md` §3.4 names `Metrics` and `MonteCarloResult` as return
-> types but doesn't give their fields — those aren't frozen yet. Whoever picks up WP6 should
-> nail down those two dataclasses' fields first (before the rest of WP6's implementation) and
-> land them in `common/` or `evaluation/`, so WP21 can start against a frozen shape instead of
-> waiting on all of WP6.
+| WP21 — Reporting/artifacts | READY | — | WP0, WP6 | none — WP6 is `COMPLETE`, `Metrics`/`MonteCarloResult` are frozen in `quant_evaluation.metrics` |
 
 ---
 
@@ -173,13 +170,13 @@ here is ambiguous.
 - Fast vectorized re-implementation of the MA/vol rule for screening, same semantics as the
   event backtester's logic for that strategy.
 
-**WP6 — Evaluation metrics** (§3.4)
-- `metrics.py` pure functions matching §3.4 signatures exactly: `sharpe`, `sortino`,
+**WP6 — Evaluation metrics** (§3.4) — checked off, see §4 below
+- [x] `metrics.py` pure functions matching §3.4 signatures exactly: `sharpe`, `sortino`,
   `max_drawdown`, `win_rate`, `markouts`, `cost_stress`, `monte_carlo_bootstrap`,
   `monte_carlo_block`.
-- `Metrics` / `MonteCarloResult` dataclass fields defined and frozen early (see note in §1
-  above) — this is the actual blocker for WP21, not the rest of WP6.
-- No shared state, no class — importable by both backtest and live paths per decision 5.
+- [x] `Metrics` / `MonteCarloResult` dataclass fields defined and frozen — this was the actual
+  blocker for WP21, not the rest of WP6; both now live in `quant_evaluation.metrics`.
+- [x] No shared state, no class — importable by both backtest and live paths per decision 5.
 
 **WP7 — Sweep harness** (§1)
 - `sweep.py`: grid sweep + walk-forward mode, logs to MLflow via WP21's `mlflow_sink.py`
@@ -410,5 +407,53 @@ here is ambiguous.
   `git merge-base`), so no rebase was needed before merging.
 - **Unblocks**: nothing further yet — WP7 still needs WP5, WP6, WP21 as well. WP5 (vector
   backtester) remains independently `READY`, unaffected by this WP.
+
+**WP6** (branch `wp6-evaluation-metrics`, merged to `main` at `90aa609`) — `COMPLETE`,
+2026-12-17:
+- Added `quant/evaluation/src/quant_evaluation/metrics.py` and
+  `quant/evaluation/tests/test_metrics.py` only, plus `quant/evaluation/pyproject.toml`
+  gaining a direct `numpy` dependency (and the resulting `uv.lock` update) and
+  `quant_evaluation/__init__.py` (previously empty) re-exporting the public names — the
+  cross-cutting files this WP's dependency change actually touches, per `CLAUDE.md` §1. No
+  other module's files touched.
+- `metrics.py`: all eight §3.4 functions (`sharpe`, `sortino`, `max_drawdown`, `win_rate`,
+  `markouts`, `cost_stress`, `monte_carlo_bootstrap`, `monte_carlo_block`), pure functions, no
+  shared state, no class.
+- **`Metrics`/`MonteCarloResult` fields frozen** (the actual WP21 blocker, not the rest of
+  WP6): `Metrics` mirrors `design.md` §2.2's `live_evaluation_metrics` columns (`pnl`,
+  `sharpe`, `sortino`, `max_drawdown`, `win_rate`) plus `markouts: dict[timedelta, Decimal] |
+  None` for that table's open-ended `metrics` jsonb catch-all. `MonteCarloResult` is a
+  distribution summary (`mean`/`median`/`percentile_5`/`percentile_95`/`runs`) shared by both
+  `monte_carlo_bootstrap` and `monte_carlo_block`, so "agreement across both" (plan.md
+  decision 5) is a comparison of two instances of the same shape. Both land in
+  `quant_evaluation.metrics`, not `common/` — they're evaluation output types, not shared
+  domain primitives.
+- **Flagged assumption, user-confirmed before implementation** (`win_rate`/`markouts`/
+  `cost_stress` all take only `Sequence[Fill]`, which carries no `Side` and no post-trade
+  market price): sort `trades` by `fill_time`, pair into round-trips
+  `(trades[0], trades[1]), (trades[2], trades[3]), ...` (a trailing unpaired fill is dropped);
+  `win_rate` = fraction of round-trips where exit price beat entry price; `markouts` is
+  computed per-fill using later fills in the same sorted sequence as the only available
+  market-price proxy (no replay/tick data reaches this module); `cost_stress` reuses the same
+  pairing and an internal assumed cost rate (`_ASSUMED_COST_RATE = Decimal("0.0001")`, 1bp of
+  notional per round-trip, since neither `Fill` nor `Order` carries an actual cost figure to
+  stress) scaled by each multiplier. All documented in the module docstring.
+- `sharpe`/`sortino` take `returns: Sequence[Decimal]` as per-period fractional returns, no
+  annualization/risk-free-rate param (signature frozen with no extra args); degenerate cases
+  (< 2 points, zero variance, < 2 downside points for sortino) return `0.0`, never raise.
+  Decimal→float conversion happens at numpy's boundary inside the function only.
+- `monte_carlo_bootstrap`/`monte_carlo_block` use `numpy`'s `default_rng` directly (no seed
+  param, frozen signature) — genuinely randomized, so `test_metrics.py` asserts statistical
+  properties (`percentile_5 <= median <= percentile_95`, `len(runs) == n_runs`) rather than
+  exact values for those two.
+- `uv sync --all-packages`: clean. `ruff check .`: one import-order finding, fixed via `ruff
+  check --fix`; clean after. `mypy quant` (strict): clean, 28 source files. `uv run pytest`:
+  73 passed, 7 skipped (same pre-existing `pg_conn`-dependent skips as WP1-WP4, no Postgres
+  container up in this session) — 22 of the 73 are this WP's new tests.
+- `main` had not moved since the worktree was branched (`f8d04bf`, verified via `git
+  merge-base`), so no rebase was needed; merged via fast-forward. Full verification (sync,
+  ruff, mypy, pytest) re-run on `main` after the merge — all clean, same 73 passed/7 skipped.
+- **Unblocks**: **WP21** — it only ever needed WP6's output-type shapes (now frozen), not a
+  finished WP6, but WP6 finished first anyway. WP7 still needs WP5 and WP21.
 
 All other WPs not listed above: **NOT STARTED**.
