@@ -41,9 +41,14 @@ def pg_conn() -> Connection:
 @pytest.fixture
 def mlflow_tracking_uri(tmp_path) -> str:
     """Points MLflow at a tmp_path file:// store — tests never write to the
-    real local MLflow server (design.md §4)."""
+    real local MLflow server (design.md §4).
+
+    `tmp_path.as_uri()` (not an f-string `file://{tmp_path}`) so this produces a
+    valid `file:///C:/...` URI on Windows too — a bare `file://C:\\...` parses
+    `C` as a remote hostname and mlflow rejects it.
+    """
     import mlflow
 
-    uri = f"file://{tmp_path}"
+    uri = tmp_path.as_uri()
     mlflow.set_tracking_uri(uri)
     return uri

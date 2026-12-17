@@ -42,3 +42,7 @@ select = ["E", "F", "I", "UP", "B"]
 python_version = "3.12"
 strict = true
 exclude = ["tests/"]
+
+[[tool.mypy.overrides]]
+module = "plotly.*"
+ignore_missing_imports = true

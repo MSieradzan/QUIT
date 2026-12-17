@@ -34,7 +34,10 @@ seeding helper) is merged to `main` — **WP10 is now unblocked** (it only ever 
 `Portfolio` interface, now implemented and tested). **WP14 is now `COMPLETE`**:
 `quant_execution.reconciliation`'s `Discrepancy`/`reconcile`/`higher_risk_figure`/`resolve`,
 plus the non-frozen `record_discrepancies`/`get_open_discrepancies` persistence helpers, are
-merged to `main` — **WP15 is now unblocked** (it needed WP13 + WP14, both done).
+merged to `main` — **WP15 is now unblocked** (it needed WP13 + WP14, both done). **WP21 is
+now `COMPLETE`**: `quant_reporting`'s `artifacts.py`/`mlflow_sink.py` are merged to `main` —
+**WP7 is now unblocked** (it only ever needed WP4, WP5, WP6 and WP21, all done). WP16 still
+also needs WP12, so it stays `BLOCKED` on that alone.
 
 ---
 
@@ -49,7 +52,7 @@ merged to `main` — **WP15 is now unblocked** (it needed WP13 + WP14, both done
 | WP4 — Event backtester | COMPLETE | `wp4-event-backtester` (merged) | WP1, WP3 | none |
 | WP5 — Vector backtester | COMPLETE | `wp5-vector-backtester` (merged) | WP1, WP3 | none |
 | WP6 — Evaluation metrics | COMPLETE | `wp6-evaluation-metrics` (merged) | WP0 | none |
-| WP7 — Sweep harness | BLOCKED | — | WP4, WP5, WP6, WP21 | WP4/WP5/WP6 done; waiting on WP21 |
+| WP7 — Sweep harness | READY | — | WP4, WP5, WP6, WP21 | none — WP4, WP5, WP6 and WP21 are all `COMPLETE` |
 | WP8 — Execution/Broker | COMPLETE | `wp8-execution-broker` (merged) | WP0 | none |
 | WP9 — Portfolio | COMPLETE | `wp9-portfolio` (merged) | WP0 | none |
 | WP10 — Risk | READY | — | WP9 | none — WP9 is `COMPLETE`, `Portfolio` interface is frozen/implemented |
@@ -58,12 +61,12 @@ merged to `main` — **WP15 is now unblocked** (it needed WP13 + WP14, both done
 | WP13 — Symbol mapping + `IBKRBroker` | COMPLETE | `wp13-ibkr-broker` (merged) | WP8 | none |
 | WP14 — Reconciliation | COMPLETE | `wp14-reconciliation` (merged) | WP13, WP8 | none |
 | WP15 — Broker fault-tolerance suite | READY | — | WP13, WP14 | none — WP13 and WP14 are both `COMPLETE` |
-| WP16 — FastAPI backend | BLOCKED | — | WP12, WP21 | waiting on WP12, WP21 |
+| WP16 — FastAPI backend | BLOCKED | — | WP12, WP21 | WP21 done; waiting on WP12 |
 | WP17 — React/TS dashboard | BLOCKED | — | WP16 | waiting on WP16 |
 | WP18 — Emergency controls | BLOCKED | — | WP10, WP13 | waiting on WP10, WP13 |
 | WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on all six |
 | WP20 — Scale-out | BLOCKED | — | WP17, WP19 | waiting on WP17, WP19 |
-| WP21 — Reporting/artifacts | READY | — | WP0, WP6 | none — WP6 is `COMPLETE`, `Metrics`/`MonteCarloResult` are frozen in `quant_evaluation.metrics` |
+| WP21 — Reporting/artifacts | COMPLETE | `wp21-reporting-artifacts` (merged) | WP0, WP6 | none |
 
 ---
 
@@ -262,11 +265,12 @@ here is ambiguous.
 - Additional `brokers/<name>.py` / `alerting/<name>.py` files, more instruments — each
   addition is a new file + one registry line, no changes to `Portfolio`/`Risk`/`loop.py`.
 
-**WP21 — Reporting/artifacts** (§1, §3.10)
-- `artifacts.py`: `equity_curve_chart`, `tear_sheet_html`, `cost_stress_table` match §3.10
+**WP21 — Reporting/artifacts** (§1, §3.10) — checked off, see §4 below
+- [x] `artifacts.py`: `equity_curve_chart`, `tear_sheet_html`, `cost_stress_table` match §3.10
   exactly.
-- `mlflow_sink.py`: `log_backtest_report` renders + logs via `mlflow.log_figure`/`log_text`.
-- Depends only on WP0's types and WP6's `Metrics`/`MonteCarloResult` shapes — not on WP6's
+- [x] `mlflow_sink.py`: `log_backtest_report` renders + logs via `MlflowClient.log_figure`/
+  `log_text` against the given `run_id`.
+- [x] Depends only on WP0's types and WP6's `Metrics`/`MonteCarloResult` shapes — not on WP6's
   full implementation.
 
 ---
@@ -818,5 +822,79 @@ here is ambiguous.
   verification (sync, ruff, mypy, pytest) re-run on `main` after the merge — all clean, same
   137 passed/0 skipped.
 - **Unblocks**: **WP15** — it needed WP13 + WP14, both now `COMPLETE`, so it's `READY`.
+
+**WP21** (branch `wp21-reporting-artifacts`, merged to `main`) — `COMPLETE`, 2026-12-17:
+- Added `quant/reporting/src/quant_reporting/{artifacts,mlflow_sink}.py`,
+  `quant/reporting/tests/{test_artifacts,test_mlflow_sink}.py`, and filled in the
+  previously-empty `quant_reporting/__init__.py` (re-exports, same pattern
+  `quant_evaluation`/`quant_portfolio` use) — plus `plotly`/`jinja2`/`mlflow` added as
+  explicit dependencies of `quant/reporting/pyproject.toml` (same pattern WP5 used for
+  `vectorbt`/`pandas`/`numpy`: this module imports them directly, not just via the root dev
+  group). No other module's files touched.
+- `artifacts.py`: `PlotlyFigure` is a PEP 695 `type PlotlyFigure = go.Figure` alias (not a
+  plain variable assignment — mypy rejects using a bare variable as a type in an annotation).
+  `equity_curve_chart` casts to `float` only at this plotly boundary (design.md §2.1's
+  allowed cast point); empty input produces a valid empty figure, never raises.
+  `tear_sheet_html`/`cost_stress_table` use inline `jinja2.Template` string constants (no new
+  `templates/` directory — design.md's file tree lists only `artifacts.py`/`mlflow_sink.py`
+  under `reporting/`). Both template variables are given an explicit `: Template` annotation —
+  needed because jinja2's own `Template.__new__` is annotated to return `Any` (a documented
+  upstream workaround for a Sphinx build issue, see `environment.py`), which would otherwise
+  make every `.render()` call look like it returns `Any` under `mypy --strict`.
+- **Flagged assumption, documented in both module docstrings** (same "frozen signature
+  doesn't carry every input" situation `quant_evaluation.metrics` already resolved for
+  `win_rate`/`markouts`/`cost_stress`): `log_backtest_report(run_id, metrics, trades)`'s
+  frozen signature (design.md §3.10) has no `equity_curve`/`cost_stress_result` param, so the
+  "standard artifact set" it logs is the pair actually constructible from `metrics`/`trades`
+  alone — a `trades`-derived equity curve (same round-trip-pairing convention
+  `metrics.cost_stress` already uses internally: sort by `fill_time`, pair into round trips,
+  cumulative gross P&L) plus `tear_sheet_html(metrics, trades)`. `cost_stress_table` stays a
+  standalone, directly-callable `artifacts.py` function for whichever caller already has a
+  `cost_stress_result` (WP7's `sweep.py`, or a future WP16 route) — it was never one of the
+  two artifacts `log_backtest_report` itself can build.
+- `mlflow_sink.py`: `log_backtest_report` uses `mlflow.tracking.MlflowClient().log_figure`/
+  `log_text` against the passed-in `run_id` — not the fluent `mlflow.log_figure`/`log_text`
+  API, which requires an active run context; the run is opened by the caller
+  (`sweep.py`/the event backtester), not here.
+- **Pre-existing shared-fixture bug found and fixed**: root `conftest.py`'s
+  `mlflow_tracking_uri` fixture (existing since WP0, apparently never actually exercised by
+  any prior WP's tests) built its URI as `f"file://{tmp_path}"` — on Windows this parses as
+  `file://C:\...`, which mlflow's `is_local_uri` treats `C` as a remote hostname and rejects.
+  Fixed to `tmp_path.as_uri()` (produces the correct `file:///C:/...` form on Windows too),
+  same category as WP13's precedent of fixing a shared-infra problem it hit (there: applying
+  a missing migration to the shared test container) rather than working around it in one
+  WP's own files — this one-line fix is what makes design.md §4's "MLflow tests point at a
+  `tmp_path` file:// tracking URI" actually true on Windows, not a redesign of the fixture.
+  `test_mlflow_sink.py` also needed `MLFLOW_ALLOW_FILE_STORE=true` set via `monkeypatch` (the
+  installed mlflow version puts the file-store backend into "maintenance mode" by default —
+  a runtime opt-out of that version's own behavior, not a design.md requirement, so scoped to
+  this one test rather than the shared fixture) and an explicit `mlflow.set_experiment(...)`
+  call (a brand-new `tmp_path` file store has no default experiment "0" already on disk).
+- `test_artifacts.py`: empty/non-empty equity curves; tear sheet HTML contains metrics values
+  and one row per trade, including the markouts sub-table; cost-stress table has one row per
+  multiplier. No DB, no real MLflow. `test_mlflow_sink.py`: a real `mlflow.start_run()` against
+  the fixed `mlflow_tracking_uri` fixture, then asserts via `MlflowClient.list_artifacts`/
+  `download_artifacts` that exactly `equity_curve.html` and `tear_sheet.html` were written and
+  contain the expected content.
+- Added one `[[tool.mypy.overrides]]` block to the root `pyproject.toml` for `module =
+  "plotly.*"`, `ignore_missing_imports = true` — verified necessary first: `plotly` ships no
+  `py.typed` marker (unlike `jinja2`/`mlflow`, both of which do), so `mypy --strict` fails on
+  the plain import otherwise. The one cross-cutting file touch this WP needed, same category
+  as WP3/WP5/WP13's additive dependency-group bumps.
+- `uv sync --all-packages`: clean, 36 source files picked up by mypy afterward. `ruff check
+  .`: clean (after fixing the `TypeAlias`-vs-`type`-keyword `UP040` finding by switching to
+  the PEP 695 form). `mypy quant` (strict): clean, 36 source files. `uv run pytest`: **127
+  passed, 0 skipped** (a live Postgres container from a previous WP9 session was still up and
+  migrated, so the `pg_conn`-dependent tests ran for real too) — 6 of the 127 are this WP's
+  new tests.
+- `main` moved to `e457b00` (WP14, merged concurrently) while this worktree was in progress;
+  rebased `wp21-reporting-artifacts` onto it before merging — clean rebase, no conflicts
+  (WP14 touched only `quant/execution/`, this WP touched `quant/reporting/` plus the shared
+  `conftest.py`/root `pyproject.toml`/`uv.lock`, no overlap). Full verification (sync, ruff,
+  mypy, pytest) re-run after the rebase: `mypy quant` clean at 37 source files, `uv run
+  pytest` **143 passed, 0 skipped** (WP14's own 16 new `test_reconciliation.py` tests now
+  included alongside this WP's 6).
+- **Unblocks**: **WP7** — it needed WP4, WP5, WP6 and WP21, all now `COMPLETE`, so it's
+  `READY`. WP16 still also needs WP12 (not done yet), so it stays `BLOCKED` on that alone.
 
 All other WPs not listed above: **NOT STARTED**.
