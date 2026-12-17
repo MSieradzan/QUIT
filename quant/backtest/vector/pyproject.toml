@@ -6,6 +6,9 @@ dependencies = [
     "quant-common",
     "quant-data",
     "quant-strategy",
+    "vectorbt>=0.26",
+    "pandas>=2.2",
+    "numpy>=1.26",
 ]
 
 [tool.uv.sources]

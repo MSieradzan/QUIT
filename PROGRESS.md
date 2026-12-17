@@ -9,19 +9,21 @@ WP's row (and the row of a WP you're explicitly unblocking by completing yours);
 unclaimed) · `IN_PROGRESS` (a worktree/branch exists, work underway) · `IN_REVIEW` (PR open,
 local verification in §3 of `CLAUDE.md` passed) · `COMPLETE` (merged to `main`, CI green).
 
-As of now: WP0, WP1, WP2, WP3, WP4 and WP6 are merged to `main`. `design.md` and `plan.md`
-are final; `CLAUDE.md` exists. WP8, WP9 are `READY` — see the Wave 1 execution order in §2.
-WP1's `replay.py` interface (`Replay.get_ticks`, returning `list[Tick]`) is frozen for
-WP4/WP5. WP2's `features.py` interface (`rolling_moving_average`/`rolling_volatility`,
-windowed `Decimal | None`) was frozen for WP3's `ma_vol.py`. WP3's `Strategy` ABC (`base.py`)
-and `MAVolStrategy` (`ma_vol.py`) are now complete and frozen for WP4/WP5/WP11 — WP4 and WP5
-were `READY` (both were `BLOCKED` on WP1+WP3; WP1 was already `COMPLETE`). **WP4 is now
-`COMPLETE`**: `quant_backtest_event`'s `run_backtest`/`run_backtest_from_replay` and
-`backtest/event/tests/test_no_lookahead.py` are merged to `main`. **WP6 is now
-`COMPLETE`**: `quant_evaluation.metrics`'s full function set is merged to `main`, and
-`Metrics`/`MonteCarloResult` are frozen — **WP21 is now unblocked** (it only ever needed
-these output-type shapes, not WP6 finished, but WP6 finished first anyway). WP7 remains
-`BLOCKED` (still needs WP5 and WP21; WP6 is done).
+As of now: WP0, WP1, WP2, WP3, WP4, WP5 and WP6 are merged to `main`. `design.md` and
+`plan.md` are final; `CLAUDE.md` exists. WP8, WP9 are `READY` — see the Wave 1 execution
+order in §2. WP1's `replay.py` interface (`Replay.get_ticks`, returning `list[Tick]`) is
+frozen for WP4/WP5. WP2's `features.py` interface (`rolling_moving_average`/
+`rolling_volatility`, windowed `Decimal | None`) was frozen for WP3's `ma_vol.py`. WP3's
+`Strategy` ABC (`base.py`) and `MAVolStrategy` (`ma_vol.py`) are now complete and frozen for
+WP4/WP5/WP11 — WP4 and WP5 were `READY` (both were `BLOCKED` on WP1+WP3; WP1 was already
+`COMPLETE`). **WP4 is now `COMPLETE`**: `quant_backtest_event`'s
+`run_backtest`/`run_backtest_from_replay` and `backtest/event/tests/test_no_lookahead.py`
+are merged to `main`. **WP5 is now `COMPLETE`**: `quant_backtest_vector`'s vectorized MA/vol
+screener (`run_vector_backtest`/`run_vector_backtest_from_replay`) is merged to `main`.
+**WP6 is now `COMPLETE`**: `quant_evaluation.metrics`'s full function set is merged to
+`main`, and `Metrics`/`MonteCarloResult` are frozen — **WP21 is now unblocked** (it only
+ever needed these output-type shapes, not WP6 finished, but WP6 finished first anyway). WP7
+remains `BLOCKED` — WP4, WP5 and WP6 are all done; it only still needs WP21.
 
 ---
 
@@ -34,9 +36,9 @@ these output-type shapes, not WP6 finished, but WP6 finished first anyway). WP7 
 | WP2 — Research/Features | COMPLETE | `wp2-research-features` (merged) | WP0 | none |
 | WP3 — Strategy | COMPLETE | `wp3-strategy` (merged) | WP2 | none |
 | WP4 — Event backtester | COMPLETE | `wp4-event-backtester` (merged) | WP1, WP3 | none |
-| WP5 — Vector backtester | READY | — | WP1, WP3 | none |
+| WP5 — Vector backtester | COMPLETE | `wp5-vector-backtester` (merged) | WP1, WP3 | none |
 | WP6 — Evaluation metrics | COMPLETE | `wp6-evaluation-metrics` (merged) | WP0 | none |
-| WP7 — Sweep harness | BLOCKED | — | WP4, WP5, WP6, WP21 | waiting on WP5, WP21 (WP4, WP6 done) |
+| WP7 — Sweep harness | BLOCKED | — | WP4, WP5, WP6, WP21 | WP4/WP5/WP6 done; waiting on WP21 |
 | WP8 — Execution/Broker | READY | — | WP0 | none |
 | WP9 — Portfolio | READY | — | WP0 | none |
 | WP10 — Risk | BLOCKED | — | WP9 | waiting on WP9 |
@@ -455,5 +457,76 @@ here is ambiguous.
   ruff, mypy, pytest) re-run on `main` after the merge — all clean, same 73 passed/7 skipped.
 - **Unblocks**: **WP21** — it only ever needed WP6's output-type shapes (now frozen), not a
   finished WP6, but WP6 finished first anyway. WP7 still needs WP5 and WP21.
+**WP5** (branch `wp5-vector-backtester`, merged to `main`) — `COMPLETE`, 2026-12-17:
+- Added `quant/backtest/vector/src/quant_backtest_vector/backtester.py` and
+  `quant/backtest/vector/tests/test_vector_backtester.py` only (test file named
+  `test_vector_backtester.py`, not `test_backtester.py`, specifically to avoid a pytest
+  module-basename collision with `backtest/event/tests/test_backtester.py` — neither
+  `tests/` directory has an `__init__.py`, so pytest's default import mode requires unique
+  basenames across the whole `quant/` tree; renaming on this side was the minimal fix,
+  nothing in `backtest/event/` touched). Also added `vectorbt`/`pandas`/`numpy` to
+  `quant/backtest/vector/pyproject.toml`'s dependencies, and `pandas-stubs` to the root
+  `pyproject.toml`'s shared `dev` dependency group (same pattern as WP3/WP4 adding
+  `structlog`/nothing new respectively — an additive, shared-file dependency bump, not a
+  restructuring of the dev group). No `[tool.mypy]` override was needed: this installed
+  `vectorbt==1.2.2` (with `numba==0.68.1`/`llvmlite==0.50.0`, both with working `cp313`
+  wheels) ships its own type information, so strict mypy passed against it with no
+  `ignore_missing_imports` escape hatch — **the vectorbt/Python-3.13 compatibility risk
+  flagged before starting did not materialize**, so no pandas/numpy-only fallback was
+  needed either.
+- `backtester.py`: `run_vector_backtest(ticks, strategy: MAVolStrategy) -> VectorBacktestResult`
+  is a vectorized re-implementation of `ma_vol.py`'s exact MA-crossover + vol-gate rule,
+  reading `MAVolStrategy.FAST_WINDOW`/`SLOW_WINDOW`/`VOL_WINDOW` (class vars) and
+  `vol_threshold`/`trade_size` (instance attrs) directly off a passed-in strategy instance
+  rather than re-declaring separate parameters, so the screener can't drift out of sync with
+  the real strategy's declared config. Crossover detection is a shift-by-one comparison of
+  each time-windowed rolling-average series against itself (`fast`/`slow` computed via
+  `pandas.Series.rolling(window, closed="both")`, `closed="both"` chosen to approximate
+  `features.py`'s inclusive `>= cutoff` window convention as closely as pandas' own windowing
+  allows) — proven algebraically equivalent to `ma_vol.py`'s "prev MA (from `history` alone)
+  vs. curr MA (`history` + current tick)" comparison, since those are just two consecutive
+  points of the same rolling series. Fill timing matches WP4's event backtester exactly: the
+  signal array is shifted by one tick before being applied, so a signal from ticks `[0..t]`
+  fills at tick `t+1`'s ask (buy) or bid (sell), and a signal on the final tick is dropped by
+  the shift (never filled) — same as the event backtester leaving it `PENDING`. Position/order
+  simulation itself runs through `vbt.Portfolio.from_orders(..., size_type="Amount",
+  direction="Both", init_cash=float("inf"))` (the tooling table's locked-in engine for this
+  module); `init_cash=inf` is deliberate — this layer has no Portfolio/Risk feasibility
+  checking yet (that's WP9/WP10), so orders must never be rejected for insufficient virtual
+  cash, matching WP4's own unconstrained cash bookkeeping. `equity_curve` is **not** read from
+  `portfolio.value()` (which assumes a finite starting cash pool and would be infinite here)
+  — it's computed directly from the same signed-size/fill-price cumulative cash+position
+  arithmetic the event backtester uses, then cast to `Decimal` at this float/numpy-library
+  boundary (`design.md` §2.1's explicitly-allowed cast point). Module docstring states plainly
+  this is an **approximate** screener (plan.md's own word for it) — rule-equivalent to
+  `MAVolStrategy`, not byte-for-byte exact at time-window tie boundaries — so a later, small
+  numeric divergence from the event backtester isn't mistaken for a bug.
+- `run_vector_backtest_from_replay(...)` is a thin wrapper over WP1's frozen
+  `Replay.get_ticks`, mirroring `run_backtest_from_replay`'s shape in
+  `quant_backtest_event.backtester`.
+- `test_vector_backtester.py`: empty-ticks edge case; a clean upward crossover fills correctly
+  (1 trade, `final_net_qty` up by `trade_size`); the same crossover shape gated to zero trades
+  by a near-zero `vol_threshold`; a flat/no-crossover series produces zero trades and a flat
+  equity curve; a crossover engineered to land on the very last tick never fills; a
+  round-trip (up-crossover then down-crossover) cross-checked against the real
+  `MAVolStrategy.on_tick` replayed tick-by-tick (same history-building loop
+  `test_no_lookahead.py` uses) — asserts the vector screener's trade count and final net
+  quantity agree with what the real strategy actually decided, demonstrating rule-equivalence
+  rather than float-exact equivalence; and a `run_vector_backtest_from_replay` round trip
+  through real in-memory `storage`/`Replay`. All cases built on deterministic synthetic ticks
+  with clear margins around window boundaries (no exact-tie edge cases), consistent with the
+  "approximate screener" framing above. Before writing the real module, the exact same
+  up-then-down scenario and the edge cases above were validated interactively against
+  `MAVolStrategy.on_tick`'s real output to confirm signal-tick/direction/net-quantity
+  agreement, per this WP's manual-sanity-check requirement.
+- `uv sync --all-packages`: clean, 162 packages resolved (via `py -3.13 -m uv`, same `PATH`
+  workaround WP3/WP4 noted). `ruff check .`: two `E501` line-length findings in the new files
+  (one in `backtester.py`, one in the test file), fixed; clean after. `mypy quant` (strict):
+  clean, 28 source files. `uv run pytest`: 58 passed, 7 skipped (same pre-existing
+  `pg_conn`-dependent skips as WP1-WP4, no Postgres container up in this session) — 7 of the
+  58 are this WP's new tests.
+- `main` had not moved since the worktree was branched (`f8d04bf`, verified via
+  `git merge-base`), so no rebase was needed before merging.
+- **Unblocks**: nothing by itself — WP7 still needs WP6 and WP21, neither claimed yet.
 
 All other WPs not listed above: **NOT STARTED**.
