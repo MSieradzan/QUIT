@@ -48,7 +48,11 @@ integration — it has no listed dependents in `design.md` §6 (a terminal node)
 newly unblocked by it. **WP11 is now `COMPLETE`**: `quant_execution.loop`'s
 `OrchestrationLoop` (wiring `Strategy -> Portfolio -> Risk -> Broker`, Portfolio-vs-Risk
 precedence as a config setting, halt/resume verified through the loop by test) is merged to
-`main` — **WP12 is now unblocked** (it needed WP6 + WP11, both now `COMPLETE`).
+`main` — **WP12 is now unblocked** (it needed WP6 + WP11, both now `COMPLETE`). **WP12 is now
+`COMPLETE`**: `quant_monitoring`'s periodic live-evaluation computation (`live_eval.py`,
+writing `live_evaluation_metrics` rows via WP6's `quant_evaluation.metrics`) and its `click`-
+based `cli.py` terminal view (reading the same table plus `positions`/`strategies`) are
+merged to `main` — **WP16 is now `READY`** (it needed WP12 + WP21, both now `COMPLETE`).
 
 ---
 
@@ -68,11 +72,11 @@ precedence as a config setting, halt/resume verified through the loop by test) i
 | WP9 — Portfolio | COMPLETE | `wp9-portfolio` (merged) | WP0 | none |
 | WP10 — Risk | COMPLETE | `wp10-risk` (merged) | WP9 | none |
 | WP11 — Orchestration loop | COMPLETE | `wp11-orchestration-loop` (merged) | WP3, WP8, WP9, WP10 | none |
-| WP12 — Live eval + CLI monitoring | READY | — | WP6, WP11 | none — WP6 and WP11 are both `COMPLETE` |
+| WP12 — Live eval + CLI monitoring | COMPLETE | `wp12-live-eval-cli` (merged) | WP6, WP11 | none |
 | WP13 — Symbol mapping + `IBKRBroker` | COMPLETE | `wp13-ibkr-broker` (merged) | WP8 | none |
 | WP14 — Reconciliation | COMPLETE | `wp14-reconciliation` (merged) | WP13, WP8 | none |
 | WP15 — Broker fault-tolerance suite | READY | — | WP13, WP14 | none — WP13 and WP14 are both `COMPLETE` |
-| WP16 — FastAPI backend | BLOCKED | — | WP12, WP21 | WP21 done; waiting on WP12 |
+| WP16 — FastAPI backend | READY | — | WP12, WP21 | none — WP12 and WP21 are both `COMPLETE` |
 | WP17 — React/TS dashboard | BLOCKED | — | WP16 | waiting on WP16 |
 | WP18 — Emergency controls | READY | — | WP10, WP13 | none — WP10 and WP13 are both `COMPLETE` |
 | WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on all six |
@@ -232,9 +236,9 @@ here is ambiguous.
 - [x] Interfaces from WP3/WP8/WP9/WP10 are consumed as given — this WP does not modify any of
   them.
 
-**WP12 — Live eval + CLI monitoring** (§2.2, §1)
-- Periodic metrics computation (via WP6) written to `live_evaluation_metrics`.
-- `cli.py` terminal view reads the same table.
+**WP12 — Live eval + CLI monitoring** (§2.2, §1) — checked off, see §4 below
+- [x] Periodic metrics computation (via WP6) written to `live_evaluation_metrics`.
+- [x] `cli.py` terminal view reads the same table.
 
 **WP13 — Symbol mapping + `IBKRBroker`** (§2.2, §3.6)
 - `broker_symbol_map` migration added (§2.2 schema, PK `(instrument_id, broker_name)`).
@@ -1166,5 +1170,117 @@ here is ambiguous.
   (sync, ruff, mypy, pytest) re-run on `main` after the merge — all clean, same 169 passed/0
   skipped.
 - **Unblocks**: **WP12** — it needed WP6 + WP11, both now `COMPLETE`, so it's `READY`.
+
+**WP12** (branch `wp12-live-eval-cli`, merged to `main`) — `COMPLETE`, 2026-12-18:
+- Added `quant/monitoring/src/quant_monitoring/{live_eval,cli}.py` and
+  `quant/monitoring/tests/{test_live_eval,test_cli}.py` (new, `tests/` didn't exist yet),
+  filled in the previously-empty `quant_monitoring/__init__.py` (re-exports, same pattern
+  `quant_portfolio`/`quant_risk`/`quant_evaluation` already use), and
+  `quant/monitoring/pyproject.toml` gaining `quant-evaluation` and `click>=8.1` as
+  dependencies plus a `[project.scripts] quant-monitor = "quant_monitoring.cli:main"` entry
+  (and the resulting `uv.lock` update) — the cross-cutting files this WP's dependency change
+  actually touches, per `CLAUDE.md` §1. `quant_monitoring/alerting/`, `api/`, `web/` (Phase
+  4-5) untouched; no other module's files touched.
+- `design.md` gives WP12 no frozen signature the way §3.1-§3.3 do for WP3/WP8/WP9/WP10/WP11 —
+  same situation WP7/WP9/WP10/WP14/WP21 were already in. Two genuinely open points were
+  resolved with the user before implementation (same "confirmed with the user" precedent
+  those WPs used), not silently assumed:
+  1. **CLI framework**: `click` — the first CLI in this codebase; `plan.md` also anticipates
+     `quant control halt`/`resume` (WP18, not built) and `quant approve-live` under one
+     `quant` name later, but unifying those into a shared dispatcher is explicitly left out
+     of this WP's scope — `quant-monitor` is its own console script, not a `quant` subcommand
+     group.
+  2. **"Periodic"**: a one-shot function (`run_live_evaluation`) computes and writes exactly
+     one window's metrics per call; a `quant-monitor evaluate` subcommand triggers one run.
+     Actual scheduling (cron, systemd timer, or a future ops/deployment WP) is left outside
+     this module — no sleep-loop/daemon was built.
+- `live_eval.py`: `compute_live_metrics(conn, strategy_id, window_start, window_end) ->
+  Metrics` (pure read) is split from `record_live_metrics(...) -> str` (the write) the same
+  way `quant_execution.reconciliation`'s `reconcile()`/`record_discrepancies()` already split
+  pure computation from persistence; `run_live_evaluation(...)` composes both and is the one
+  entry point the CLI (or a future cron trigger) actually needs. **No live equity-curve table
+  exists for the live/paper path** (only `fills`, via `orders`), so `compute_live_metrics`
+  queries `fills` joined to `orders` filtered to the strategy and to `fill_time` in
+  `[window_start, window_end)` (half-open, same convention `Replay.get_ticks`/WP7's
+  walk-forward slicing already use), then re-derives the same "trades-derived equity curve"
+  convention `quant_reporting.mlflow_sink` and `research/sweep.py`'s own local
+  `_metrics_from_backtest` already use independently (sort by `fill_time`, pair into round
+  trips, cumulative gross P&L) — re-derived locally here rather than imported, since neither
+  existing implementation exposes it as a public function, same "small precedented piece
+  re-derived locally" pattern `sweep.py` itself already follows. `pnl` = curve's final value;
+  `sharpe`/`sortino` over the curve's deltas; `max_drawdown` over the curve;
+  `win_rate` over the window's fills directly via `quant_evaluation.metrics.win_rate`.
+  `markouts` left `None` (same precedent: `sweep.py`'s own `_metrics_from_backtest` doesn't
+  set it either — no horizon is specified anywhere for the live path). An empty window
+  produces an all-zero `Metrics`, never raises, matching `metrics.py`'s own convention.
+  `record_live_metrics` inserts one `live_evaluation_metrics` row with `metrics` jsonb left
+  `{}` (the open-ended catch-all isn't populated, since markouts/cost-stress aren't computed
+  here) and casts `Metrics`'s `float` sharpe/sortino/win_rate to `Decimal` at this
+  Postgres-numeric-column boundary, same `Decimal(str(float_value))` pattern
+  `quant_evaluation.metrics._summarize_runs` already uses at its own numpy boundary.
+- `cli.py`: a `click` group `main` with two subcommands. `evaluate --strategy-id
+  --window-start --window-end --database-url` calls `run_live_evaluation` inside
+  `engine.begin()` (auto-commit) and prints the written row's id. `status [--strategy-id]
+  --database-url` is the terminal view (`plan.md` task 3.10 — "positions, P&L, strategy
+  status"): for each matching `strategies` row, prints stage/enabled/version, each
+  `positions` row (or "no positions"), and the most recent `live_evaluation_metrics` row (or
+  "no live_evaluation_metrics data yet") — a plain formatted multi-line string, no
+  curses/TUI framework (`design.md` only asks for "terminal view"; `plan.md` line 133 already
+  scopes richer visualization to the Phase 4 dashboard). The formatting logic is factored
+  into a standalone `render_status(conn, strategy_id) -> str` specifically so tests can call
+  it directly against a `pg_conn`-fixture connection, rather than only through the Click
+  command's own `--database-url`-driven `create_engine` call. Both subcommands take
+  `--database-url` via `envvar="DATABASE_URL"` (same convention `quant_data/registry.py`'s
+  callers already use) and open/dispose their own connection for the call's lifetime — unlike
+  `Portfolio`/`Risk`/`loop.py`, which take a caller-owned `Connection` because they're
+  embedded in a bigger running process, a CLI invocation is its own process with no caller to
+  hand it one. `click.DateTime()`-parsed window bounds are stamped UTC if naive (`_ensure_utc`)
+  before reaching `run_live_evaluation`, consistent with `CLAUDE.md`'s "all timestamps UTC,
+  tz-aware" rule.
+- `test_live_eval.py`: against the real `pg_conn` transactional fixture (same justification
+  WP9/WP10/WP11/WP14 used — this reads/writes real `fills`/`orders`/
+  `live_evaluation_metrics` rows, a fake connection wouldn't exercise it). Covers: an empty
+  window producing all-zero `Metrics`; a profitable round-trip's exact `pnl`/`win_rate`;
+  fills entirely before the window and fills starting exactly at `window_end` both excluded
+  (exclusive end verified explicitly); a fill starting exactly at `window_start` included
+  (inclusive start verified explicitly); `record_live_metrics` round-tripped by reading the
+  row back; `run_live_evaluation` end-to-end.
+- `test_cli.py`: `render_status` tested directly against `pg_conn` (no strategies; stage +
+  positions + latest metrics row all present; no positions yet + no metrics row yet; filters
+  correctly by `--strategy-id`, each seeded via a dedicated `_seed_instrument` helper split
+  out from `_seed_strategy` after an early draft's shared-instrument PK collision was caught
+  and fixed — `strategies` itself has no FK to `instruments`, so only tests that also seed a
+  `positions` row need the instrument). `evaluate`/`status` are additionally exercised
+  end-to-end via `click.testing.CliRunner`, with `quant_monitoring.cli.create_engine`
+  monkeypatched to a thin fake handing back the test's own `pg_conn` — a second real
+  `create_engine` connection wouldn't see this transaction's uncommitted seed rows, so this
+  is the only way to drive the actual Click commands (not just their formatting helper)
+  against seeded data inside one test.
+- **Manual sanity check** (`CLAUDE.md`'s UI/CLI-testing expectation, applied to a terminal
+  tool): with a real local Postgres up (`docker compose up -d postgres`, `alembic upgrade
+  head` against both `DATABASE_URL`/`TEST_DATABASE_URL`), seeded one strategy, one
+  instrument, a profitable round-trip (`1.10000` -> `1.10100` on 10,000 units) and a
+  position row directly via `quant_common.schema`, then ran the real installed
+  `quant-monitor` console script: `quant-monitor evaluate --strategy-id sanity-strat
+  --window-start ... --window-end ...` wrote a row and printed its id;
+  `quant-monitor status --strategy-id sanity-strat` printed `stage=paper`, the position row,
+  and `pnl=10.00000 ... win_rate=1.0` — matching the seeded round-trip exactly. Seed/cleanup
+  data removed afterward; no `pg_conn`-fixture test was affected (wholly separate from the
+  sanity check).
+- `uv sync --all-packages`: clean, `quant-monitoring` resolved with its two new dependencies.
+  `ruff check .`: two import-order findings (`__init__.py`, `cli.py`), fixed via `ruff check
+  --fix`; clean after. `mypy quant` (strict): clean, 42 source files. `uv run pytest`: **181
+  passed, 0 skipped** (a live Postgres container from this session was up and migrated) — 12
+  of the 181 are this WP's new tests (one test-authoring bug caught and fixed before this
+  run: `test_render_status_filters_by_strategy_id` seeded two strategies while `_seed_strategy`
+  still also inserted the shared `EUR/USD` instrument each time, hitting a real
+  `instruments_pkey` collision — fixed by the `_seed_instrument`/`_seed_strategy` split
+  described above, not by working around the collision in the test itself).
+- `main` had not moved since the worktree was branched (`5f00661`, verified via `git
+  log`/`git fetch origin`), so no rebase was needed; merged via fast-forward. Full
+  verification (sync, ruff, mypy, pytest) re-run on `main` after the merge — all clean, same
+  181 passed/0 skipped.
+- **Unblocks**: **WP16** (FastAPI backend) — it needed WP12 + WP21, both now `COMPLETE`, so
+  it's `READY`.
 
 All other WPs not listed above: **NOT STARTED**.
