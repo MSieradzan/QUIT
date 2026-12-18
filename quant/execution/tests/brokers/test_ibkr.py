@@ -44,9 +44,14 @@ class FakeIB:
         self._open_trades: list[ibapi.Trade] = []
         self.fake_positions: list[ibapi.Position] = []
         self.fake_account_values: list[ibapi.AccountValue] = []
+        self._connected = False
 
     def connect(self, host: str, port: int, clientId: int) -> None:
         self.connected_with = (host, port, clientId)
+        self._connected = True
+
+    def isConnected(self) -> bool:
+        return self._connected
 
     def placeOrder(self, contract: ibapi.Contract, order: ibapi.Order) -> ibapi.Trade:
         self.placed.append((contract, order))

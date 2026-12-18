@@ -38,6 +38,7 @@ class OrderEngine:
         self._filled_qty: dict[str, Decimal] = defaultdict(lambda: Decimal(0))
         self._broker_order_members: dict[str, list[str]] = {}
         self._broker_order_weights: dict[str, dict[str, Decimal]] = {}
+        self._seen_fill_ids: set[str] = set()
 
     def submit(self, orders: Sequence[Order]) -> None:
         """Submits `orders`, netting any sharing an `instrument_id` into one
@@ -91,7 +92,14 @@ class OrderEngine:
 
     def _handle_fill(self, fill: Fill) -> None:
         """Registered with the broker via `on_fill`; `fill.order_id` here is
-        the broker-facing (netted) order id, not an individual strategy's."""
+        the broker-facing (netted) order id, not an individual strategy's.
+        Idempotent by `fill.fill_id` — for `IBKRBroker` this is the broker's
+        own execution id, so a redelivered fill (e.g. after a reconnect) is
+        a no-op rather than a double-counted allocation (design.md §4.3's
+        duplicate-message fault-tolerance requirement)."""
+        if fill.fill_id in self._seen_fill_ids:
+            return
+        self._seen_fill_ids.add(fill.fill_id)
         members = self._broker_order_members.get(fill.order_id)
         if members is None:
             return

@@ -48,6 +48,7 @@ class IBClient(Protocol):
     execDetailsEvent: _EventLike
 
     def connect(self, host: str, port: int, clientId: int) -> object: ...
+    def isConnected(self) -> bool: ...
     def placeOrder(self, contract: ibapi.Contract, order: ibapi.Order) -> ibapi.Trade: ...
     def cancelOrder(self, order: ibapi.Order) -> object: ...
     def positions(self) -> list[ibapi.Position]: ...
@@ -73,6 +74,13 @@ class IBKRBroker(Broker):
         self._ib.execDetailsEvent += self._on_exec_details
 
     def place_order(self, order: Order) -> None:
+        self._ensure_connected()
+        if any(trade.order.orderRef == order.order_id for trade in self._ib.openTrades()):
+            # Already placed at the broker under this order_id — a replay
+            # after a restart/reconnect (design.md §4.3) is a no-op, not a
+            # second broker order, the same idempotency `order_engine.py`
+            # already gives order submission in-process.
+            return
         broker_symbol, instrument_class = self._resolve_broker_symbol(order.instrument_id)
         contract = _build_contract(broker_symbol, instrument_class)
         ib_order = ibapi.MarketOrder(
@@ -81,12 +89,14 @@ class IBKRBroker(Broker):
         self._ib.placeOrder(contract, ib_order)
 
     def cancel_order(self, order_id: str) -> None:
+        self._ensure_connected()
         for trade in self._ib.openTrades():
             if trade.order.orderRef == order_id:
                 self._ib.cancelOrder(trade.order)
                 return
 
     def get_positions(self) -> list[Position]:
+        self._ensure_connected()
         now = datetime.now(UTC)
         result: list[Position] = []
         for ib_position in self._ib.positions():
@@ -114,6 +124,7 @@ class IBKRBroker(Broker):
         return result
 
     def get_account_state(self) -> AccountState:
+        self._ensure_connected()
         values = {v.tag: v.value for v in self._ib.accountSummary()}
         return AccountState(
             cash=Decimal(values.get("TotalCashValue", "0")),
@@ -135,6 +146,18 @@ class IBKRBroker(Broker):
         )
         for callback in self._fill_callbacks:
             callback(domain_fill)
+
+    def _ensure_connected(self) -> None:
+        """Reconnects before an operation if the client has dropped its
+        connection (design.md §3.9/§4.3: connection lifecycle, including
+        recovery, stays internal to this class, never part of `Broker`'s
+        surface). A single reconnect attempt — if the broker is genuinely
+        unreachable this still raises, so a caller (the orchestration loop)
+        sees the failure rather than a silent no-op."""
+        if not self._ib.isConnected():
+            self._ib.connect(
+                self._config.host, self._config.port, clientId=self._config.client_id
+            )
 
     def _resolve_broker_symbol(self, instrument_id: str) -> tuple[str, InstrumentClass]:
         row = self._config.db_conn.execute(

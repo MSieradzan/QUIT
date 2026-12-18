@@ -53,6 +53,12 @@ precedence as a config setting, halt/resume verified through the loop by test) i
 writing `live_evaluation_metrics` rows via WP6's `quant_evaluation.metrics`) and its `click`-
 based `cli.py` terminal view (reading the same table plus `positions`/`strategies`) are
 merged to `main` — **WP16 is now `READY`** (it needed WP12 + WP21, both now `COMPLETE`).
+**WP15 is now `COMPLETE`**: the `execution/tests/brokers/ibkr/` fault-tolerance suite
+(restart/disconnect/duplicate-message scenarios against a fake transport) is merged to
+`main`, along with the minimal reconnect-on-disconnect and duplicate-fill-dedup logic the
+suite exercises in `brokers/ibkr.py`/`order_engine.py` — see its `§4` entry below for why
+that went beyond "tests only." It has no solo dependents — **WP19** still also needs
+WP16/WP17/WP18, so it stays `BLOCKED` on those three.
 
 ---
 
@@ -75,11 +81,11 @@ merged to `main` — **WP16 is now `READY`** (it needed WP12 + WP21, both now `C
 | WP12 — Live eval + CLI monitoring | COMPLETE | `wp12-live-eval-cli` (merged) | WP6, WP11 | none |
 | WP13 — Symbol mapping + `IBKRBroker` | COMPLETE | `wp13-ibkr-broker` (merged) | WP8 | none |
 | WP14 — Reconciliation | COMPLETE | `wp14-reconciliation` (merged) | WP13, WP8 | none |
-| WP15 — Broker fault-tolerance suite | READY | — | WP13, WP14 | none — WP13 and WP14 are both `COMPLETE` |
+| WP15 — Broker fault-tolerance suite | COMPLETE | `wp15-broker-fault-tolerance` (merged) | WP13, WP14 | none |
 | WP16 — FastAPI backend | READY | — | WP12, WP21 | none — WP12 and WP21 are both `COMPLETE` |
 | WP17 — React/TS dashboard | BLOCKED | — | WP16 | waiting on WP16 |
 | WP18 — Emergency controls | READY | — | WP10, WP13 | none — WP10 and WP13 are both `COMPLETE` |
-| WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on all six |
+| WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on WP16, WP17, WP18 |
 | WP20 — Scale-out | BLOCKED | — | WP17, WP19 | waiting on WP17, WP19 |
 | WP21 — Reporting/artifacts | COMPLETE | `wp21-reporting-artifacts` (merged) | WP0, WP6 | none |
 
@@ -251,9 +257,9 @@ here is ambiguous.
   §3.6 exactly.
 - [x] Writes/reads `reconciliation_log` (§2.2).
 
-**WP15 — Broker fault-tolerance suite** (§4)
-- `execution/tests/brokers/<name>/`: restart/disconnect/duplicate-message scenarios against
-  a fake transport, not a live IB Gateway connection — must run in CI.
+**WP15 — Broker fault-tolerance suite** (§4) — checked off, see §4 below
+- [x] `execution/tests/brokers/<name>/`: restart/disconnect/duplicate-message scenarios
+  against a fake transport, not a live IB Gateway connection — must run in CI.
 
 **WP16 — FastAPI backend** (§3.7)
 - Routes match the §3.7 table exactly: `GET /strategies`, `/strategies/{id}/positions`,
@@ -1282,5 +1288,71 @@ here is ambiguous.
   181 passed/0 skipped.
 - **Unblocks**: **WP16** (FastAPI backend) — it needed WP12 + WP21, both now `COMPLETE`, so
   it's `READY`.
+
+**WP15** (branch `wp15-broker-fault-tolerance`, merged to `main`) — `COMPLETE`, 2026-12-18:
+- Added `quant/execution/tests/brokers/ibkr/{conftest,ibkr_fakes,test_restart,
+  test_disconnect,test_duplicate_message}.py` (new, per `design.md` §4/§4.3's
+  `execution/tests/brokers/<name>/` path) — a self-contained `FaultyFakeIB` double (not
+  imported from WP13's `test_ibkr.py`, so no cross-file coupling to that module's own
+  double), plus `broker_factory`/`fake_ib`/`eurusd_mapping` fixtures in `conftest.py`. The
+  shared double lives in `ibkr_fakes.py`, not `conftest.py` itself, specifically so test
+  files can `import ibkr_fakes` directly for type hints without a bare `import conftest`
+  risking a `sys.path` collision with the repo-root `conftest.py` (no `__init__.py`
+  anywhere in this tree, so pytest's default import mode makes every test-directory module
+  name global).
+- **Scope finding, resolved with the user before implementation**: `design.md`'s own WP15
+  acceptance criterion (§4) describes a test suite only. But WP13's and WP8's `§4` entries
+  above explicitly say reconnect-on-failure and idempotent-retry-on-reconnect were left
+  *unbuilt*, deferred to "WP15's fault-tolerance scope" — not just untested. Since no other
+  WP was going to build that logic, and a test suite that only documents an unfixed
+  duplicate-fill double-count bug can't itself be a passing, meaningful fault-tolerance
+  suite, the user explicitly chose (over the alternative — tests-only, blocker filed for a
+  human) to expand this WP to build the minimal fix alongside the tests. This is logged here
+  because it's the one place this WP's diff touches files `CLAUDE.md` §1 would otherwise
+  reserve for WP8/WP13 — not done silently.
+- `brokers/ibkr.py`: added `isConnected()` to the `IBClient` Protocol; a new private
+  `_ensure_connected()` (single reconnect attempt, called at the start of all four `Broker`
+  methods) — connection lifecycle recovery stays internal per §3.9, no new public method.
+  `place_order` is now also idempotent by `orderRef`: if `openTrades()` already has a trade
+  with the given `order.order_id`, it's a no-op — covers a process restart replaying an
+  order the broker already has open, which `OrderEngine`'s own `_seen_order_ids` can't catch
+  if the replaying `OrderEngine` instance is a fresh one.
+- `order_engine.py`: `_handle_fill` is now idempotent by `fill.fill_id` (for `IBKRBroker`
+  this is the broker's own execution id, already passed through unchanged) via a
+  `_seen_fill_ids` set — a redelivered execution report (duplicate-message, e.g. after a
+  broker-side reconnect) is now a no-op instead of double-counting the fill. Deliberately
+  *not* touched: `common/types.py`'s `Fill` (frozen per `CLAUDE.md` §1 — no field needed,
+  the existing `fill_id` already carries the broker's execution id) and `loop.py`'s
+  `broker_fill_id=None` (an audit-trail/traceability gap, not a correctness one, since the
+  dedup now happens before a duplicate ever reaches persistence — left as a minor,
+  non-blocking follow-up, not required by this WP's acceptance criteria).
+- `test_ibkr.py` (WP13's file): minimal, mechanical addition only — `FakeIB.isConnected()`
+  and a `_connected` flag, required to keep it structurally satisfying the now-larger
+  `IBClient` Protocol; defaults to behaving exactly as before (always "connected" once
+  `connect()` is called, which `__init__` already does), so none of WP13's existing
+  assertions changed.
+- New suite: `test_restart.py` (fresh `IBKRBroker` instance against a `FakeIB` pre-seeded
+  with broker-side state — positions/open trades/account values — reflects that state
+  correctly with no in-memory history; a pre-existing open order is still cancellable; a
+  replayed already-placed order is a no-op; `reconciliation.reconcile()`/`higher_risk_figure`
+  still resolve a discrepancy correctly across a restart), `test_disconnect.py` (a connect
+  failure on construction propagates; an operation transparently reconnects before acting
+  when the client has dropped; a reconnect attempt that itself fails propagates rather than
+  being swallowed; `cancel_order` reconnects too), `test_duplicate_message.py` (bare
+  `IBKRBroker.on_fill` relays a redelivered execution report unfiltered — dedup is
+  deliberately not its job; wiring a real `OrderEngine` to it proves the redelivered
+  execution is now absorbed without double-counting the fill or over-filling the order).
+- `uv sync --all-packages`: clean. `ruff check .`: a handful of import-order/line-length
+  findings in the new test files, fixed; clean after. `mypy quant` (strict): clean, 42
+  source files (new test files are also covered — root `pyproject.toml`'s mypy config
+  applies workspace-wide, not just to `src/`). `uv run pytest`: 191 passed, 0 skipped (a
+  live Postgres container was up and migrated this session) — 10 of the 191 are this WP's
+  new tests; re-ran `quant/execution/tests` alone (57 passed) to confirm zero regressions
+  in WP8/WP11/WP13/WP14's existing tests after the `order_engine.py`/`ibkr.py` changes.
+- `main` had not moved since the worktree was branched (`001d487`, verified via `git log`),
+  so no rebase was needed; merged via fast-forward. Full verification (sync, ruff, mypy,
+  pytest) re-run on `main` after the merge — all clean, same 191 passed/0 skipped.
+- **Unblocks**: no WP depends on WP15 alone — **WP19** (live deployment) also still needs
+  WP16, WP17 and WP18, so it stays `BLOCKED` on those three.
 
 All other WPs not listed above: **NOT STARTED**.
