@@ -3372,11 +3372,17 @@ name = "quant-monitoring"
 version = "0.1.0"
 source = { editable = "quant/monitoring" }
 dependencies = [
+    { name = "click" },
     { name = "quant-common" },
+    { name = "quant-evaluation" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "quant-common", editable = "quant/common" }]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "quant-common", editable = "quant/common" },
+    { name = "quant-evaluation", editable = "quant/evaluation" },
+]
 
 [[package]]
 name = "quant-portfolio"

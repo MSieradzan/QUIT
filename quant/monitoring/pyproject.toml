@@ -4,10 +4,16 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "quant-common",
+    "quant-evaluation",
+    "click>=8.1",
 ]
+
+[project.scripts]
+quant-monitor = "quant_monitoring.cli:main"
 
 [tool.uv.sources]
 quant-common = { workspace = true }
+quant-evaluation = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
