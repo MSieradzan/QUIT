@@ -72,12 +72,29 @@ DEFAULT_INSTRUMENTS: tuple[Instrument, ...] = (
         tick_size=Decimal("0.01"),
         lot_size=Decimal("0.0001"),
     ),
+    Instrument(
+        id="GBP/USD",
+        instrument_class=InstrumentClass.FX,
+        base_ccy="GBP",
+        quote_ccy="USD",
+        tick_size=Decimal("0.00001"),
+        lot_size=Decimal("1000"),
+    ),
+    Instrument(
+        id="ETH/USDT",
+        instrument_class=InstrumentClass.CRYPTO,
+        base_ccy="ETH",
+        quote_ccy="USDT",
+        tick_size=Decimal("0.01"),
+        lot_size=Decimal("0.001"),
+    ),
 )
 
 
 def seed_default_instruments(conn: Connection) -> None:
-    """Registers the baseline FX + crypto instruments (plan.md task 2.2:
-    "at least one FX pair + one crypto instrument defined")."""
+    """Registers the baseline + scale-out FX/crypto instruments (plan.md
+    task 2.2's "at least one FX pair + one crypto instrument", extended by
+    WP20's "more instruments", design.md §5)."""
     for instrument in DEFAULT_INSTRUMENTS:
         upsert_instrument(conn, instrument)
 

@@ -52,3 +52,12 @@ def test_seed_default_instruments_registers_fx_and_crypto(pg_conn) -> None:
 
     assert instruments["EUR/USD"].instrument_class is InstrumentClass.FX
     assert instruments["BTC/USDT"].instrument_class is InstrumentClass.CRYPTO
+
+
+def test_seed_default_instruments_includes_wp20_scale_out_additions(pg_conn) -> None:
+    registry.seed_default_instruments(pg_conn)
+
+    instruments = {i.id: i for i in registry.list_instruments(pg_conn)}
+
+    assert instruments["GBP/USD"].instrument_class is InstrumentClass.FX
+    assert instruments["ETH/USDT"].instrument_class is InstrumentClass.CRYPTO

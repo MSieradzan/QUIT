@@ -3491,6 +3491,7 @@ source = { editable = "quant/monitoring" }
 dependencies = [
     { name = "click" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "quant-common" },
     { name = "quant-evaluation" },
     { name = "quant-reporting" },
@@ -3501,6 +3502,7 @@ dependencies = [
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx", specifier = ">=0.27" },
     { name = "quant-common", editable = "quant/common" },
     { name = "quant-evaluation", editable = "quant/evaluation" },
     { name = "quant-reporting", editable = "quant/reporting" },

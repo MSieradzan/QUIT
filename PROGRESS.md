@@ -73,7 +73,12 @@ zero remaining blockers** (WP13/WP14/WP15/WP16/WP17/WP18 are all `COMPLETE`). **
 `check_live_approval`, plan.md's hash + git-sha gate) and `build_live_loop`'s
 `IBKRBroker`/`OrchestrationLoop` assembly with conservative `Risk` defaults, plus the
 `quant-live approve`/`run` CLI, are merged to `main` — **WP20 is now unblocked** (its other
-dependency, WP17, was already `COMPLETE`).
+dependency, WP17, was already `COMPLETE`). **WP20 is now `COMPLETE`**:
+`quant_monitoring.alerting`'s `AlertSink` foundation (previously entirely unbuilt despite
+being in every Phase-4 WP's file tree) plus `ConsoleSink`/`SlackSink`/`DiscordSink`, and two
+more default instruments (`GBP/USD`, `ETH/USDT`) in `quant_data.registry`, are merged to
+`main` — it has no dependents (`design.md` §6's terminal node); all 21 work packages are now
+`COMPLETE`.
 
 ---
 
@@ -101,7 +106,7 @@ dependency, WP17, was already `COMPLETE`).
 | WP17 — React/TS dashboard | COMPLETE | `wp17-react-dashboard` (merged) | WP16 | none |
 | WP18 — Emergency controls | COMPLETE | `wp18-emergency-controls` (merged) | WP10, WP13 | none |
 | WP19 — Live deployment | COMPLETE | `wp19-live-deployment` (merged) | WP13, WP14, WP15, WP16, WP17, WP18 | none |
-| WP20 — Scale-out | READY | — | WP17, WP19 | none — all dependencies `COMPLETE` |
+| WP20 — Scale-out | COMPLETE | `wp20-scale-out` (merged) | WP17, WP19 | none |
 | WP21 — Reporting/artifacts | COMPLETE | `wp21-reporting-artifacts` (merged) | WP0, WP6 | none |
 
 ---
@@ -304,9 +309,12 @@ here is ambiguous.
 - [x] No real IBKR Gateway connection attempted anywhere in this WP's own tests (confirmed
   with the user — no real account/credentials exist in this environment).
 
-**WP20 — Scale-out** (§1)
-- Additional `brokers/<name>.py` / `alerting/<name>.py` files, more instruments — each
-  addition is a new file + one registry line, no changes to `Portfolio`/`Risk`/`loop.py`.
+**WP20 — Scale-out** (§1) — checked off, see §4 below
+- [x] Additional `alerting/<name>.py` files, more instruments — each addition is a new file +
+  one registry line, no changes to `Portfolio`/`Risk`/`loop.py`. (No new broker/strategy was
+  added — user-confirmed scope decision, see §4: neither `plan.md` nor `design.md` names a
+  concrete second broker or strategy, and `plan.md` line 232 explicitly leaves Phase 5 "not
+  broken into tasks yet".)
 
 **WP21 — Reporting/artifacts** (§1, §3.10) — checked off, see §4 below
 - [x] `artifacts.py`: `equity_curve_chart`, `tear_sheet_html`, `cost_stress_table` match §3.10
@@ -1708,5 +1716,83 @@ here is ambiguous.
   verification (sync, ruff, mypy, pytest) re-run on `main` after the merge.
 - **Unblocks**: **WP20** (scale-out) — its other dependency, WP17, was already `COMPLETE`,
   so it's now `READY`.
+
+**WP20** (branch `wp20-scale-out`, merged to `main`) — `COMPLETE`, 2026-12-19:
+- Added `quant/monitoring/src/quant_monitoring/alerting/{console,slack,discord}.py` and
+  `quant/monitoring/tests/alerting/{test_alert_registry,test_console,test_slack,
+  test_discord}.py` (new; `console.py`/`slack.py`/`discord.py` were already named, empty
+  placeholders in `design.md` §1's tree). `quant/monitoring/pyproject.toml` gained `httpx>=0.27`
+  as a direct dependency (and the resulting `uv.lock` update) — the cross-cutting file this
+  WP's dependency change touches, per `CLAUDE.md` §1. `.env.example` gained
+  `SLACK_WEBHOOK_URL`/`DISCORD_WEBHOOK_URL` placeholders, mirroring WP13's `IBKR_HOST` pattern.
+  No other `quant_monitoring` file touched — `cli.py`, `live_eval.py`, `api/`, `web/` all
+  untouched.
+- **Finding before implementation, confirmed with the user**: `design.md` §5's WP20 row reads
+  as if it's just adding one more file to an *existing* `alerting/` registry ("structurally
+  just new files in the existing registries"), but that registry never existed —
+  `quant_monitoring/src/quant_monitoring/alerting/__init__.py` was still empty; every prior
+  Phase-4 WP (WP12/16/17/18/19) explicitly listed it as untouched. No other WP's `PROGRESS.md`
+  row claims it. So this WP builds the foundation itself, straight from the frozen signature
+  in `design.md` §3.5 — not a reinterpretation, since that signature was already fully spelled
+  out and unbuilt, just the first WP to actually implement it.
+- **Scope, confirmed with the user before implementation**: `design.md` §5's WP20 row also
+  says "more brokers"/"more strategies," but neither `plan.md` nor `design.md` names a second
+  broker or strategy anywhere, and `plan.md` line 232 says Phase 5 is "not broken into tasks
+  yet — revisit once Phase 4 is live." The user chose not to invent a demo broker/strategy for
+  this WP (`CLAUDE.md` §2's "no speculative abstraction" bar) — WP20's actual scope is the
+  alerting sinks (`ConsoleSink`/`SlackSink`/`DiscordSink`, all named explicitly in `plan.md`
+  lines 133/232/285) plus "more instruments" (also named explicitly).
+- `alerting/__init__.py`: `AlertEvent` (frozen dataclass: `severity`, `source`, `message`,
+  `occurred_at`) and `AlertSink(ABC)` (`send(event) -> None`) match `design.md` §3.5 verbatim;
+  `ALERT_SINK_REGISTRY`/`get_alert_sink(name, config)` mirror
+  `quant_execution.brokers`'s `BROKER_REGISTRY`/`get_broker` shape exactly, same registry
+  pattern `design.md` §1 names for both packages. `AlertEvent`/`AlertSink` are defined before
+  the `console.py`/`slack.py`/`discord.py` imports within the same file specifically so those
+  submodules' own `from quant_monitoring.alerting import AlertEvent, AlertSink` resolve against
+  the already-populated partial module — a standard, working Python pattern for a package
+  `__init__.py` that both defines a base and registers its own submodules, verified by the
+  full test suite actually passing (not just by inspection).
+- `console.py`: `ConsoleSink` (Phase 4, visual-only per `plan.md` decision 9) — formats and
+  prints one line per event; `stream: TextIO = sys.stdout` is injectable, the same "injectable,
+  defaults to the real thing" shape `PaperBroker`'s `PriceModel`/`IBKRBroker`'s `ib_factory`
+  already use, so tests assert against an `io.StringIO()` instead of real stdout.
+- `slack.py`/`discord.py`: `SlackSink`/`DiscordSink` (Phase 5, webhook-based) — constructor
+  takes `webhook_url: str` + an injectable `client: httpx.Client | None = None` (defaults to a
+  real one); `send` POSTs `{"text": ...}` (Slack) / `{"content": ...}` (Discord) and calls
+  `response.raise_for_status()`. Tests drive `send` against `httpx.MockTransport` — a fake
+  transport, no real network call, same precedent as WP13/WP15's fake-`ib_async`-transport
+  testing — asserting both the request payload shape and that a non-2xx response raises.
+- **More instruments** (`quant/data/src/quant_data/registry.py`'s `DEFAULT_INSTRUMENTS`,
+  the one file this WP touches outside `quant_monitoring/`): appended `GBP/USD` (FX) and
+  `ETH/USDT` (crypto) as two more tuple entries — a data-only addition, no signature change,
+  per `design.md` §1's "a new instrument is a new row in `instruments`... none of it requires
+  touching Portfolio/Risk/the loop." One new test added to the existing
+  `quant/data/tests/test_registry.py` asserting both round-trip through
+  `seed_default_instruments`.
+- `AlertEvent` is constructed directly in tests, not added to `common/testing.py` — it's not
+  a `design.md` §2.1 type, same precedent WP6 (`Metrics`) and WP9 (`StrategyLedger`) already
+  set for their own non-`common/` output types.
+- **Pytest basename collision found and fixed**: the new alerting registry test was first
+  named `test_registry.py`, which collided with the pre-existing
+  `quant/data/tests/test_registry.py` under pytest's default (no-`__init__.py`) import mode —
+  same category of collision WP5 already hit and fixed for `test_backtester.py`. Renamed to
+  `test_alert_registry.py` before this WP's first clean `pytest` run; not a one-off, since any
+  future `tests/<package>/test_registry.py` anywhere in the tree will hit the same thing.
+- `docker compose up -d postgres` hit the same already-allocated-port situation prior WPs
+  noted (`quit-postgres-1`, a long-running shared container, already up and migrated) —
+  removed this worktree's own unstarted `postgres` service container and pointed
+  `DATABASE_URL`/`TEST_DATABASE_URL` at that shared instance instead; `alembic upgrade head`
+  against both was a no-op (already at head). `uv sync --all-packages`: clean, `httpx`
+  resolved as a direct `quant-monitoring` dependency (via `py -3.13 -m uv`, the established
+  `uv`-not-on-`PATH` workaround every prior WP this session noted). `ruff check .`: one
+  import-order finding in the new `test_alert_registry.py`, fixed via `ruff check --fix`;
+  clean after. `mypy quant` (strict): clean, 49 source files. `uv run pytest`: **231 passed,
+  0 skipped** (the shared Postgres container was up and migrated) — 10 of the 231 are this
+  WP's new tests (221 baseline carried over from WP19's last recorded run, unchanged).
+- `main` had not moved since the worktree was branched (`3947959`, verified via `git
+  merge-base`), so no rebase was needed before merging; merged via fast-forward. Full
+  verification (sync, ruff, mypy, pytest) re-run on `main` after the merge.
+- **Unblocks**: nothing — `design.md` §6's dependency graph has no WP depending on WP20; it's
+  the final terminal node. **All 21 work packages are now `COMPLETE`.**
 
 All other WPs not listed above: **NOT STARTED**.
