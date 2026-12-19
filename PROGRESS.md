@@ -631,7 +631,7 @@ here is ambiguous.
 - Tests use a `FakeBroker` test double (in `test_order_engine.py`, not exported) that never
   auto-fills, specifically so partial/delayed fills can be driven explicitly to exercise the
   netting/allocation math in isolation from `PaperBroker`'s own (separately-tested)
-  synchronous-fill behavior. No Postgres needed by any WP8 test.
+  synchronous-fill behaviour. No Postgres needed by any WP8 test.
 - `uv sync --all-packages`: clean, 1 new workspace member resolved (`quant-execution`,
   already a declared root-workspace member from WP0's scaffolding). `ruff check .`: one
   import-order finding in `test_broker.py`, fixed via `ruff check --fix`; clean after.
@@ -992,7 +992,7 @@ here is ambiguous.
   `tmp_path` file:// tracking URI" actually true on Windows, not a redesign of the fixture.
   `test_mlflow_sink.py` also needed `MLFLOW_ALLOW_FILE_STORE=true` set via `monkeypatch` (the
   installed mlflow version puts the file-store backend into "maintenance mode" by default —
-  a runtime opt-out of that version's own behavior, not a design.md requirement, so scoped to
+  a runtime opt-out of that version's own behaviour, not a design.md requirement, so scoped to
   this one test rather than the shared fixture) and an explicit `mlflow.set_experiment(...)`
   call (a brand-new `tmp_path` file store has no default experiment "0" already on disk).
 - `test_artifacts.py`: empty/non-empty equity curves; tear sheet HTML contains metrics values
@@ -1162,7 +1162,7 @@ here is ambiguous.
 - **Scope, documented in the module docstring, not built speculatively** (`CLAUDE.md` §2):
   this loop drives exactly one `Strategy` instance per instance, submitting one order per
   tick; cross-strategy same-tick netting (`OrderEngine` already supports it, untouched here)
-  isn't exercised or tested by this WP, and only `PaperBroker`'s synchronous-fill behavior is
+  isn't exercised or tested by this WP, and only `PaperBroker`'s synchronous-fill behaviour is
   — async/IBKR fill timing is Phase 4/WP19 scope.
 - `test_loop.py`: a deterministic test-local `Strategy` double (always returns the same
   fixed `TargetPosition` or `None`, as directed — mirrors the stub-`Strategy` pattern
@@ -1684,7 +1684,7 @@ here is ambiguous.
   running it, not by inspection, the same bar WP11/WP15 already set. That one test
   deliberately passes a large `max_gross_exposure_gbp` (not the small conservative
   `DEFAULT_*`) so the exposure cap itself doesn't clamp the proof-of-wiring request — `Risk`'s
-  own clamping behavior is already covered by `quant_risk/tests/test_engine.py`, not
+  own clamping behaviour is already covered by `quant_risk/tests/test_engine.py`, not
   re-tested here. A small dedicated test also pins the two `DEFAULT_*` constants' actual
   values, so a future accidental change to "conservative" is caught.
 - **No manual "run it against a real broker" step** — explicitly out of scope per the design

@@ -20,7 +20,7 @@ def _allow_mlflow_file_store(
 ) -> None:
     """This installed mlflow version puts the file-store backend into
     "maintenance mode" by default (see quant/reporting/tests/test_mlflow_sink.py's
-    same workaround) — a runtime opt-out of that version's own behavior, not a
+    same workaround) — a runtime opt-out of that version's own behaviour, not a
     design.md requirement, scoped to this test module only."""
     monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
 

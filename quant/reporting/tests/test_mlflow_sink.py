@@ -14,7 +14,7 @@ def test_log_backtest_report_logs_expected_artifacts(
     # This installed mlflow version puts its file:// tracking backend (what
     # mlflow_tracking_uri points at, design.md §4) into "maintenance mode",
     # refusing writes unless explicitly opted back into — not a design.md
-    # requirement, just this backend's own runtime behavior, so the opt-out is
+    # requirement, just this backend's own runtime behaviour, so the opt-out is
     # scoped to this test rather than changing the shared fixture.
     monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
     mlflow.set_experiment("test-wp21-reporting")

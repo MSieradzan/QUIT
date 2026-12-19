@@ -283,7 +283,7 @@ def test_build_live_loop_assembles_and_runs_against_fake_ibkr(pg_conn: Any) -> N
         # proves the assembly/wiring runs a request through to a real fill — the same
         # "big headroom for a passthrough wiring test" precedent WP11's own
         # test_loop.py uses (max_gross_exposure_gbp=1_000_000). Risk's own clamping
-        # behavior against a tight cap is already covered by quant_risk/tests/test_engine.py,
+        # behaviour against a tight cap is already covered by quant_risk/tests/test_engine.py,
         # not re-tested here.
         max_gross_exposure_gbp=Decimal("1_000_000"),
         max_drawdown_pct=Decimal("0.5"),
