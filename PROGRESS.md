@@ -68,7 +68,12 @@ remaining blocker, WP17 (WP13/WP14/WP15/WP16/WP18 are all `COMPLETE`). **WP17 is
 `COMPLETE`**: `quant_monitoring`'s `web/` React/TS/Vite/Tailwind dashboard (design.md §1) —
 strategies/positions/P&L/orders/alerts views, consuming WP16's 6 routes only — is merged to
 `main`, with its own `npm test` (Vitest + React Testing Library) CI job — **WP19 now has
-zero remaining blockers** (WP13/WP14/WP15/WP16/WP17/WP18 are all `COMPLETE`).
+zero remaining blockers** (WP13/WP14/WP15/WP16/WP17/WP18 are all `COMPLETE`). **WP19 is now
+`COMPLETE`**: `quant_execution.live`'s approval-gating mechanism (`approve_live`/
+`check_live_approval`, plan.md's hash + git-sha gate) and `build_live_loop`'s
+`IBKRBroker`/`OrchestrationLoop` assembly with conservative `Risk` defaults, plus the
+`quant-live approve`/`run` CLI, are merged to `main` — **WP20 is now unblocked** (its other
+dependency, WP17, was already `COMPLETE`).
 
 ---
 
@@ -95,8 +100,8 @@ zero remaining blockers** (WP13/WP14/WP15/WP16/WP17/WP18 are all `COMPLETE`).
 | WP16 — FastAPI backend | COMPLETE | `wp16-fastapi-backend` (merged) | WP12, WP21 | none |
 | WP17 — React/TS dashboard | COMPLETE | `wp17-react-dashboard` (merged) | WP16 | none |
 | WP18 — Emergency controls | COMPLETE | `wp18-emergency-controls` (merged) | WP10, WP13 | none |
-| WP19 — Live deployment | READY | — | WP13, WP14, WP15, WP16, WP17, WP18 | none — all dependencies `COMPLETE` |
-| WP20 — Scale-out | BLOCKED | — | WP17, WP19 | waiting on WP19 |
+| WP19 — Live deployment | COMPLETE | `wp19-live-deployment` (merged) | WP13, WP14, WP15, WP16, WP17, WP18 | none |
+| WP20 — Scale-out | READY | — | WP17, WP19 | none — all dependencies `COMPLETE` |
 | WP21 — Reporting/artifacts | COMPLETE | `wp21-reporting-artifacts` (merged) | WP0, WP6 | none |
 
 ---
@@ -288,9 +293,16 @@ here is ambiguous.
   clears `risk_events` row(s), scope=global, action=halt_new_orders.
 - [x] No dashboard write route added anywhere to accomplish this (§3.7's boundary holds).
 
-**WP19 — Live deployment** (`plan.md` task 4.7)
-- Small live deployment, explicit approval via `strategies.approved_hash`/`git_sha` gating
-  (§2.2), conservative limits. Final join of broker + monitoring + control tracks.
+**WP19 — Live deployment** (`plan.md` task 4.7) — checked off, see §4 below
+- [x] `approve_live`: refuses on a dirty git tree, else records file hash + git sha onto
+  `strategies.approved_hash`/`git_sha` (§2.2).
+- [x] `check_live_approval`: mismatch (allow-list, file hash, or git sha) = refuse to start
+  (plan.md line 52).
+- [x] `build_live_loop`: assembles `IBKRBroker` + `Portfolio` + `Risk` (conservative,
+  overridable defaults) + `OrderEngine` into a real `OrchestrationLoop`, verified by running
+  it against a fake IB client, not by inspection.
+- [x] No real IBKR Gateway connection attempted anywhere in this WP's own tests (confirmed
+  with the user — no real account/credentials exist in this environment).
 
 **WP20 — Scale-out** (§1)
 - Additional `brokers/<name>.py` / `alerting/<name>.py` files, more instruments — each
@@ -1581,5 +1593,120 @@ here is ambiguous.
 - **Unblocks**: **WP19** (live deployment) — its last remaining blocker was WP17; all six of
   WP13/WP14/WP15/WP16/WP17/WP18 are now `COMPLETE`, so WP19 is `READY`. **WP20** (scale-out)
   still also needs WP19, so it stays `BLOCKED` on that alone.
+
+**WP19** (branch `wp19-live-deployment`, merged to `main`) — `COMPLETE`, 2026-12-19:
+- Added `quant/execution/src/quant_execution/live.py` and
+  `quant/execution/tests/test_live.py` only, plus an append-only import/export addition to
+  `quant/execution/src/quant_execution/__init__.py` (`LiveApprovalError`/`approve_live`/
+  `check_live_approval`/`build_live_loop`, same pattern WP8/WP11/WP14 already established)
+  and `quant/execution/pyproject.toml` gaining `click>=8.1` as a dependency plus a
+  `[project.scripts] quant-live = "quant_execution.live:main"` entry (and the resulting
+  `uv.lock` update) — the cross-cutting files this WP's dependency change actually touches,
+  per `CLAUDE.md` §1. No other module's files touched; `broker.py`/`order_engine.py`/
+  `loop.py`/`brokers/ibkr.py`/`ledger.py`/`engine.py` are all consumed exactly as `design.md`
+  §3 froze them, same "doesn't modify any of them" bar WP11 already set for itself.
+- **Design gaps, confirmed with the user before implementation** (`design.md` §1's file tree
+  never lists a module for this WP at all — same situation WP7/WP9/WP10/WP12/WP18 were
+  already in):
+  1. **No real IBKR account/credentials exist in this environment.** This WP's deliverable
+     is the approval-gating mechanism and a live-engine entrypoint that assembles
+     `IBKRBroker` + `OrchestrationLoop` with conservative `Risk` limits, proven entirely
+     against a fake IB client (the same `IBKRConfig.ib_factory` injection point WP13/WP15
+     already use) — it never attempts a real Gateway connection. It also does not start a
+     real-time tick stream: no live/real-time tick source exists anywhere in this codebase
+     yet (`data/ingestion.py` is CSV-based, `data/replay.py` reads historical ticks), and
+     `design.md` scopes no such module here — building one would have been scope creep
+     beyond "small live deployment". Actually running this against a live account, with a
+     real feed, is left to the user, later, with real credentials.
+  2. **Module placement**: `quant_execution/live.py` — not a new top-level module, because
+     plan.md's "orchestration loop lives in `execution/`" convention already makes
+     `execution/` the natural owner of a live-engine entrypoint. First CLI in this module,
+     same "own standalone console script" precedent `quant_monitoring.cli`/`quant_risk.control`
+     already established for their own first CLIs, not a unified `quant` dispatcher.
+  3. **Strategy-id -> source-file resolution**: no strategy registry module exists yet (WP3/
+     WP4's own `PROGRESS.md` entries already flagged this gap). Resolved with a small
+     hardcoded `STRATEGY_FILE_MAP: dict[str, Path]` (today: one entry, `"MA_VOL_V1" ->
+     .../quant_strategy/ma_vol.py`) — the minimal addition, same precedent as WP1's
+     `seed_default_instruments`/WP9's `create_ledger`. Keyed by `Strategy.id` (the same
+     identifier already used as `TargetPosition.strategy_id` and the `strategies.id` primary
+     key), not a filename-derived key, so one id names "this strategy" consistently
+     everywhere it already appears.
+  4. **Conservative `Risk` defaults**: small, soft-coded (ordinary overridable module
+     constants / CLI-option defaults, never immutable) numbers — `DEFAULT_MAX_GROSS_
+     EXPOSURE_GBP = Decimal("1000")`, `DEFAULT_MAX_DRAWDOWN_PCT = Decimal("0.05")` (5%) — the
+     user's own explicitly confirmed choice. Both are ordinary constructor config to `Risk`
+     already (per `engine.py`, not part of its frozen interface), overridable via
+     `build_live_loop`'s keyword args or `quant-live run`'s `--max-gross-exposure-gbp`/
+     `--max-drawdown-pct` flags/envvars.
+- `live.py`: `approve_live(conn, strategy_id, *, git_is_clean=_git_is_clean, current_git_sha=
+  _current_git_sha)` — refuses (`LiveApprovalError`) unless `strategy_id` resolves via
+  `STRATEGY_FILE_MAP` and the git working tree is clean (plan.md line 51: real `git status
+  --porcelain`/`git rev-parse HEAD` subprocess calls by default), otherwise hashes the mapped
+  file (`sha256:<hex>`, matching `live_algos.env.example`'s documented format) and writes
+  `approved_hash`/`git_sha` onto the strategy's row. `check_live_approval(conn, strategy_id,
+  approved_ids, *, current_git_sha=...)` is the "mismatch = refuse to start" gate (plan.md
+  line 52): raises unless `strategy_id` is in `approved_ids` (the CLI's
+  `LIVE_APPROVED_STRATEGY_IDS` allow-list), the mapped file's current hash matches
+  `approved_hash`, and the running code's current git sha matches the stored `git_sha`.
+  Both `git_is_clean`/`current_git_sha` are injectable (same constructor-injection precedent
+  `IBKRConfig.ib_factory` already established), so tests never touch this session's real git
+  state. `build_live_loop(conn, strategy, *, ibkr_config, max_gross_exposure_gbp=...,
+  max_drawdown_pct=..., approved_ids=None, current_git_sha=...)` calls `check_live_approval`
+  first (when `approved_ids` is given) and raises **before constructing anything** — no
+  `IBKRBroker`/broker connection attempt at all — on a failed gate; otherwise assembles
+  `IBKRBroker(ibkr_config)` + `Portfolio(conn)` + `Risk(conn, max_gross_exposure_gbp,
+  max_drawdown_pct)` + `OrderEngine(broker)` into a real `OrchestrationLoop`, default
+  `portfolio_first` precedence per §3.3.
+- CLI (`click.group`, same shape `quant_risk.control`'s already uses): `quant-live approve
+  <strategy-id> --database-url` and `quant-live run <strategy-id> --database-url
+  --ibkr-host --ibkr-port --ibkr-client-id --max-gross-exposure-gbp --max-drawdown-pct`.
+  `run` reads `LIVE_APPROVED_STRATEGY_IDS` from the environment (comma-split, per
+  `live_algos.env.example`), builds the one registered `Strategy` for `strategy-id` (today:
+  `MAVolStrategy` — a small local `id -> Strategy` constructor map, same minimal-addition
+  precedent as `STRATEGY_FILE_MAP`), calls `build_live_loop`, and reports that approval
+  passed and the loop is assembled — it does not feed the loop a live tick stream, per
+  design gap 1 above.
+- `test_live.py`: against the real `pg_conn` transactional fixture (seeding real
+  `strategies`/`instruments`/`broker_symbol_map` rows), same justification WP9/WP10/WP11/
+  WP13/WP14 used. Covers: `approve_live` on a clean (stubbed) tree writes the real file's
+  hash + the stubbed git sha; raises on a dirty (stubbed) tree with no row change; raises for
+  an unmapped strategy_id. `check_live_approval` passes when hash/sha/allow-list all match;
+  raises on each of the three independently (not in the allow-list; `approved_hash` seeded to
+  a wrong value, simulating the file having changed since approval; a stubbed current git sha
+  that doesn't match the stored one). `build_live_loop` raises before constructing the broker
+  at all on an approval failure (asserted via a local `AutoFillFakeIB.placed == []` — no
+  `IBKRBroker`/fake-client interaction happened); and, with approval passing, assembles a
+  real `OrchestrationLoop` wired to a real `IBKRBroker` against a local `AutoFillFakeIB` (an
+  `IBClient` double that fires a full synchronous fill on `placeOrder`, the same "fake
+  transport" principle `execution/tests/brokers/test_ibkr.py` already established — no real
+  Gateway connection), whose `.run([tick])` call is asserted to produce the expected filled
+  `ExecutionResult` through the real `Portfolio`/`Risk` gates — proving the assembly by
+  running it, not by inspection, the same bar WP11/WP15 already set. That one test
+  deliberately passes a large `max_gross_exposure_gbp` (not the small conservative
+  `DEFAULT_*`) so the exposure cap itself doesn't clamp the proof-of-wiring request — `Risk`'s
+  own clamping behavior is already covered by `quant_risk/tests/test_engine.py`, not
+  re-tested here. A small dedicated test also pins the two `DEFAULT_*` constants' actual
+  values, so a future accidental change to "conservative" is caught.
+- **No manual "run it against a real broker" step** — explicitly out of scope per the design
+  gap above, confirmed with the user before implementation. A manual sanity check against the
+  real dev Postgres (seeding/cleaning up a `strategies` row to exercise the real
+  `quant-live approve` console script, the same pattern WP12/WP16/WP17/WP18 used for their
+  own first CLI/API) was attempted but the cleanup `DELETE` was blocked by this session's
+  auto-mode safety classifier (a destructive action against a shared database) — not
+  repeated, since the automated `pg_conn`-fixture suite above already exercises the exact
+  same code paths end-to-end with guaranteed rollback, and the approved plan's own
+  verification section didn't require a real-broker manual step.
+- `uv sync --all-packages`: clean, 46 source files picked up by mypy afterward (via `py -3.13
+  -m uv`, the established `uv`-not-on-`PATH` workaround every prior WP this session noted).
+  `ruff check .`: one import-order finding in the new test file, fixed via `ruff check --fix`;
+  clean after. `mypy quant` (strict): clean, 46 source files. `uv run pytest`: **221 passed,
+  0 skipped** (the shared Postgres container from a concurrent/prior session —
+  `quit-postgres-1` — was up and migrated) — 10 of the 221 are this WP's new tests (211
+  baseline carried over from WP17's last recorded run, unchanged).
+- `main` had not moved since the worktree was branched (`c89a84d`, verified via `git
+  merge-base`), so no rebase was needed before merging; merged via fast-forward. Full
+  verification (sync, ruff, mypy, pytest) re-run on `main` after the merge.
+- **Unblocks**: **WP20** (scale-out) — its other dependency, WP17, was already `COMPLETE`,
+  so it's now `READY`.
 
 All other WPs not listed above: **NOT STARTED**.
