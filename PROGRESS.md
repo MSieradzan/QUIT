@@ -61,7 +61,10 @@ that went beyond "tests only." It has no solo dependents — **WP19** still also
 WP16/WP17/WP18, so it stays `BLOCKED` on those three. **WP18 is now `COMPLETE`**:
 `quant_risk.control`'s `quant-control halt`/`resume` CLI (design.md §3.8) is merged to
 `main` — it has no solo dependents either; **WP19** still also needs WP16 and WP17, so it
-stays `BLOCKED` on those two.
+stays `BLOCKED` on those two. **WP16 is now `COMPLETE`**: `quant_monitoring.api`'s read-only
+FastAPI backend (design.md §3.7's frozen 6-route table) is merged to `main` — **WP17 is now
+unblocked** (it only ever needed WP16, now `COMPLETE`). **WP19** is now down to a single
+remaining blocker, WP17 (WP13/WP14/WP15/WP16/WP18 are all `COMPLETE`).
 
 ---
 
@@ -85,10 +88,10 @@ stays `BLOCKED` on those two.
 | WP13 — Symbol mapping + `IBKRBroker` | COMPLETE | `wp13-ibkr-broker` (merged) | WP8 | none |
 | WP14 — Reconciliation | COMPLETE | `wp14-reconciliation` (merged) | WP13, WP8 | none |
 | WP15 — Broker fault-tolerance suite | COMPLETE | `wp15-broker-fault-tolerance` (merged) | WP13, WP14 | none |
-| WP16 — FastAPI backend | READY | — | WP12, WP21 | none — WP12 and WP21 are both `COMPLETE` |
-| WP17 — React/TS dashboard | BLOCKED | — | WP16 | waiting on WP16 |
+| WP16 — FastAPI backend | COMPLETE | `wp16-fastapi-backend` (merged) | WP12, WP21 | none |
+| WP17 — React/TS dashboard | READY | — | WP16 | none — WP16 is now `COMPLETE` |
 | WP18 — Emergency controls | COMPLETE | `wp18-emergency-controls` (merged) | WP10, WP13 | none |
-| WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on WP16, WP17 |
+| WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on WP17 |
 | WP20 — Scale-out | BLOCKED | — | WP17, WP19 | waiting on WP17, WP19 |
 | WP21 — Reporting/artifacts | COMPLETE | `wp21-reporting-artifacts` (merged) | WP0, WP6 | none |
 
@@ -264,11 +267,11 @@ here is ambiguous.
 - [x] `execution/tests/brokers/<name>/`: restart/disconnect/duplicate-message scenarios
   against a fake transport, not a live IB Gateway connection — must run in CI.
 
-**WP16 — FastAPI backend** (§3.7)
-- Routes match the §3.7 table exactly: `GET /strategies`, `/strategies/{id}/positions`,
+**WP16 — FastAPI backend** (§3.7) — checked off, see §4 below
+- [x] Routes match the §3.7 table exactly: `GET /strategies`, `/strategies/{id}/positions`,
   `/strategies/{id}/metrics`, `/positions`, `/risk/events`, `/orders`.
-- Read-only — no write routes, by design (§3.7's note on the monitoring/engine boundary).
-- Reuses WP21's `artifacts.py` functions directly for on-demand reports; no second render
+- [x] Read-only — no write routes, by design (§3.7's note on the monitoring/engine boundary).
+- [x] Reuses WP21's `artifacts.py` functions directly for on-demand reports; no second render
   implementation.
 
 **WP17 — React/TS dashboard** (§1, §4)
@@ -1422,5 +1425,95 @@ here is ambiguous.
   rev-parse`/`git log`), so no rebase was needed; merged via fast-forward.
 - **Unblocks**: no WP depends on WP18 alone — **WP19** (live deployment) also still needs
   WP16 and WP17, so it stays `BLOCKED` on those two (down from three, now that WP18 is done).
+
+**WP16** (branch `wp16-fastapi-backend`, merged to `main`) — `COMPLETE`, 2026-12-19:
+- Added `quant/monitoring/src/quant_monitoring/api/{main,routes}.py` (the file tree's two
+  placeholders, previously empty) and `quant/monitoring/tests/api/test_routes.py` (new,
+  mirrors `src/quant_monitoring/api/`) only, plus `quant/monitoring/src/quant_monitoring/
+  api/__init__.py` (previously empty) re-exporting `app`, and `quant/monitoring/pyproject.toml`
+  gaining `fastapi`, `uvicorn[standard]`, `quant-reporting` as dependencies and a
+  `[project.scripts] quant-api = "quant_monitoring.api.main:run"` entry — the cross-cutting
+  files this WP's dependency change actually touches, per `CLAUDE.md` §1. `cli.py`,
+  `live_eval.py`, `alerting/`, `web/` are untouched; no other module's files touched.
+- Two cross-cutting, repo-root additions, both needed because this is the first WP to bring
+  FastAPI into the codebase, same "small precedented root-config addition" category as WP5's
+  `pandas-stubs`/WP21's `plotly` mypy override: `httpx>=0.27` added to the root
+  `pyproject.toml`'s shared `dev` group (FastAPI's own `TestClient` requires it — no module
+  imports it directly, so it belongs in the shared group, not `quant_monitoring`'s own
+  dependencies); a `[tool.ruff.lint.flake8-bugbear] extend-immutable-calls = ["fastapi.Depends",
+  "fastapi.Query"]` entry (ruff's `B008` otherwise flags FastAPI's own `Depends(...)`/
+  `Query(...)` default-argument idiom as the mutable-default-argument bug it's unrelated to).
+- **On-demand report route, resolved with the user before implementation**: `design.md` §3.7
+  freezes exactly 6 routes, none of them a report; §3.10 and this WP's own `PROGRESS.md`
+  acceptance criteria both require reusing WP21's `quant_reporting.artifacts` renderers for an
+  "on-demand report" anyway. Resolved (user-confirmed, recommended option) as a `?format=html`
+  query param on `GET /strategies/{id}/metrics` — same route from the table, no 7th endpoint;
+  `format=json` (the default) returns the row as JSON, `format=html` renders
+  `tear_sheet_html(metrics, trades)` instead, 404 if the strategy has no
+  `live_evaluation_metrics` row yet.
+- `routes.py`: one `APIRouter`, exactly the six §3.7 routes, each a thin `select(...)` against
+  `quant_common.schema` tables via an injected `Connection` (no ORM, per `CLAUDE.md` §2) —
+  response shapes are small `pydantic.BaseModel`s defined locally in this file (view-layer
+  types, not a new shared `quant_common` type). `get_connection` (a generator-function
+  dependency, `DATABASE_URL`-backed, same envvar convention `quant_data/registry.py`/`cli.py`
+  already use) lives here rather than in `main.py`, specifically to avoid a circular import
+  between the two (`main.py` builds the app from this module's router; a route function needs
+  the actual `get_connection` callable object, not just its result, since `Depends(...)` and
+  tests' `app.dependency_overrides[...]` both key off object identity) — a minor, documented
+  placement choice, not a new file beyond the two `design.md` §1 already lists.
+  `/strategies/{id}/metrics`'s `?format=html` branch re-derives `live_eval.py`'s
+  `_fills_in_window`-shaped query locally (that helper isn't exported) — same "small
+  precedented piece re-derived locally" pattern `sweep.py`/`live_eval.py` themselves already
+  established, rather than changing WP12's file for this WP. `/positions` groups `positions` +
+  `broker_positions` per instrument (every strategy's row plus the single broker row, if any) —
+  the side-by-side reconciliation shape `design.md`'s own route description names. `/orders`
+  filters by `strategy_id`/`status` query params and nests each order's `fills`.
+- `main.py`: builds the `FastAPI` app from `routes.py`'s router only — no write routes
+  anywhere, per `plan.md` line 133. `run()` wraps `uvicorn.run(...)` for the `quant-api`
+  console script, since a script entry must be a callable, not an ASGI app object.
+- No DuckLake/tick-data route exists in the §3.7 table, so no DuckLake dependency was added
+  here, despite that table's own "over Postgres + DuckLake" header — flagged rather than
+  silently adding an unrequested route.
+- `test_routes.py`: FastAPI's `TestClient` with `get_connection` overridden (a real generator
+  function yielding the fixture connection, not a plain callable returning an iterator — the
+  distinction matters, since FastAPI only runs a dependency's teardown half when the override
+  is itself recognized as a generator function) to the real `pg_conn` transactional fixture
+  (design.md §4), seeded via `quant_common.schema` directly, same style `test_cli.py` already
+  uses. Covers: each of the 6 routes against seeded data and the empty-table case; the
+  `?format=html` branch asserting real rendered HTML (containing the metrics values) comes
+  back, and the 404-when-no-metrics-row case; `/orders`'s `strategy_id`/`status` filters and
+  nested `fills`; `/positions`'s side-by-side shape with a strategy position, a broker
+  position, and an instrument present on only one side.
+- **Manual sanity check** (`CLAUDE.md`'s UI-testing expectation, applied to an API, same
+  precedent WP12/WP18 used for CLI tools): with a real local Postgres up, seeded one
+  instrument/strategy/position/broker-position/live-metrics-row/risk-event/order+fill, started
+  the real installed `quant-api` console script, and hit all six routes plus
+  `?format=html` via `curl` — every response matched the seeded data exactly, and the HTML
+  branch returned a real rendered tear sheet. The server process was stopped afterward.
+  Cleanup of the seeded rows from the dev `quant` database was blocked by this session's
+  auto-mode safety classifier (a `DELETE` against a shared database read as a destructive
+  action) — **left as a known, flagged loose end for a human to clean up**: the rows
+  (`strategies.id='sanity-strat'`, `instruments.id='SANITY/USD'`, and their associated
+  `positions`/`broker_positions`/`live_evaluation_metrics`/`risk_events`/`orders`/`fills`
+  rows) are confined to the local dev `quant` database, not `quant_test`, so no `pg_conn`-
+  fixture test is affected by them.
+- Brought up `docker compose up -d postgres`; port 5432 was already bound by a concurrent
+  WP18 session's `quit-wp18-postgres-1` container (same shared-container situation prior WPs'
+  entries already noted) — removed this worktree's own unstarted `postgres` service container
+  and pointed `DATABASE_URL`/`TEST_DATABASE_URL` at that shared instance instead; `alembic
+  upgrade head` against both was a no-op (already at head). `uv sync --all-packages`: clean,
+  171 packages resolved (via `py -3.13 -m uv`, the established workaround). `ruff check .`:
+  one `B008` false-positive on FastAPI's `Depends(...)` idiom, fixed via the bugbear exemption
+  above; clean after. `mypy quant` (strict): clean, 45 source files. `uv run pytest`: **211
+  passed, 0 skipped** (the shared Postgres container was up and migrated) — 10 of the 211 are
+  this WP's new tests (201 baseline carried over from WP18's last recorded run, unchanged).
+- `main` moved to `7d016dc` (WP18, merged concurrently) while this worktree was in progress;
+  rebased `wp16-fastapi-backend` onto it before merging — clean rebase, no conflicts (WP18
+  touched only `quant/risk/`, this WP touched only `quant/monitoring/` plus the shared root
+  `pyproject.toml`/`uv.lock`, no overlap). Full verification (sync, ruff, mypy, pytest) re-run
+  after the rebase — all clean, 211 passed/0 skipped. Merged via fast-forward; full
+  verification re-run again on `main` after the merge — same result.
+- **Unblocks**: **WP17** (React/TS dashboard) — it only ever needed WP16, now `COMPLETE`, so
+  it's `READY`. **WP19** (live deployment) is now down to a single remaining blocker, WP17.
 
 All other WPs not listed above: **NOT STARTED**.
