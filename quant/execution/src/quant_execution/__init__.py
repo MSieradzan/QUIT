@@ -1,5 +1,11 @@
 from quant_execution.broker import AccountState, Broker
 from quant_execution.brokers import BROKER_REGISTRY, get_broker
+from quant_execution.live import (
+    LiveApprovalError,
+    approve_live,
+    build_live_loop,
+    check_live_approval,
+)
 from quant_execution.loop import OrchestrationLoop
 from quant_execution.order_engine import OrderEngine
 from quant_execution.reconciliation import (
@@ -24,4 +30,8 @@ __all__ = [
     "record_discrepancies",
     "get_open_discrepancies",
     "resolve",
+    "LiveApprovalError",
+    "approve_live",
+    "check_live_approval",
+    "build_live_loop",
 ]

@@ -8,7 +8,11 @@ dependencies = [
     "quant-portfolio",
     "quant-risk",
     "ib_async>=1.0",
+    "click>=8.1",
 ]
+
+[project.scripts]
+quant-live = "quant_execution.live:main"
 
 [tool.uv.sources]
 quant-common = { workspace = true }

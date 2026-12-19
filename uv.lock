@@ -3466,6 +3466,7 @@ name = "quant-execution"
 version = "0.1.0"
 source = { editable = "quant/execution" }
 dependencies = [
+    { name = "click" },
     { name = "ib-async" },
     { name = "quant-common" },
     { name = "quant-portfolio" },
@@ -3475,6 +3476,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "click", specifier = ">=8.1" },
     { name = "ib-async", specifier = ">=1.0" },
     { name = "quant-common", editable = "quant/common" },
     { name = "quant-portfolio", editable = "quant/portfolio" },
