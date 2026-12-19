@@ -5,15 +5,20 @@ requires-python = ">=3.12"
 dependencies = [
     "quant-common",
     "quant-evaluation",
+    "quant-reporting",
     "click>=8.1",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
 ]
 
 [project.scripts]
 quant-monitor = "quant_monitoring.cli:main"
+quant-api = "quant_monitoring.api.main:run"
 
 [tool.uv.sources]
 quant-common = { workspace = true }
 quant-evaluation = { workspace = true }
+quant-reporting = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
