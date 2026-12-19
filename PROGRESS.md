@@ -64,7 +64,11 @@ WP16/WP17/WP18, so it stays `BLOCKED` on those three. **WP18 is now `COMPLETE`**
 stays `BLOCKED` on those two. **WP16 is now `COMPLETE`**: `quant_monitoring.api`'s read-only
 FastAPI backend (design.md §3.7's frozen 6-route table) is merged to `main` — **WP17 is now
 unblocked** (it only ever needed WP16, now `COMPLETE`). **WP19** is now down to a single
-remaining blocker, WP17 (WP13/WP14/WP15/WP16/WP18 are all `COMPLETE`).
+remaining blocker, WP17 (WP13/WP14/WP15/WP16/WP18 are all `COMPLETE`). **WP17 is now
+`COMPLETE`**: `quant_monitoring`'s `web/` React/TS/Vite/Tailwind dashboard (design.md §1) —
+strategies/positions/P&L/orders/alerts views, consuming WP16's 6 routes only — is merged to
+`main`, with its own `npm test` (Vitest + React Testing Library) CI job — **WP19 now has
+zero remaining blockers** (WP13/WP14/WP15/WP16/WP17/WP18 are all `COMPLETE`).
 
 ---
 
@@ -89,10 +93,10 @@ remaining blocker, WP17 (WP13/WP14/WP15/WP16/WP18 are all `COMPLETE`).
 | WP14 — Reconciliation | COMPLETE | `wp14-reconciliation` (merged) | WP13, WP8 | none |
 | WP15 — Broker fault-tolerance suite | COMPLETE | `wp15-broker-fault-tolerance` (merged) | WP13, WP14 | none |
 | WP16 — FastAPI backend | COMPLETE | `wp16-fastapi-backend` (merged) | WP12, WP21 | none |
-| WP17 — React/TS dashboard | READY | — | WP16 | none — WP16 is now `COMPLETE` |
+| WP17 — React/TS dashboard | COMPLETE | `wp17-react-dashboard` (merged) | WP16 | none |
 | WP18 — Emergency controls | COMPLETE | `wp18-emergency-controls` (merged) | WP10, WP13 | none |
-| WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on WP17 |
-| WP20 — Scale-out | BLOCKED | — | WP17, WP19 | waiting on WP17, WP19 |
+| WP19 — Live deployment | READY | — | WP13, WP14, WP15, WP16, WP17, WP18 | none — all dependencies `COMPLETE` |
+| WP20 — Scale-out | BLOCKED | — | WP17, WP19 | waiting on WP19 |
 | WP21 — Reporting/artifacts | COMPLETE | `wp21-reporting-artifacts` (merged) | WP0, WP6 | none |
 
 ---
@@ -274,10 +278,10 @@ here is ambiguous.
 - [x] Reuses WP21's `artifacts.py` functions directly for on-demand reports; no second render
   implementation.
 
-**WP17 — React/TS dashboard** (§1, §4)
-- Positions, P&L, strategy/deployment status, alerts, consuming WP16's routes only.
-- Dashboard testing (Vitest/Playwright or similar) picked up here — explicitly out of scope
-  for the rest of this spec (§4).
+**WP17 — React/TS dashboard** (§1, §4) — checked off, see §4 below
+- [x] Positions, P&L, strategy/deployment status, alerts, consuming WP16's routes only.
+- [x] Dashboard testing (Vitest/Playwright or similar) picked up here — explicitly out of
+  scope for the rest of this spec (§4).
 
 **WP18 — Emergency controls** (§3.8) — checked off, see §4 below
 - [x] `quant-control halt --reason "..."` / `quant-control resume` CLI per §3.8 — writes/
@@ -1515,5 +1519,67 @@ here is ambiguous.
   verification re-run again on `main` after the merge — same result.
 - **Unblocks**: **WP17** (React/TS dashboard) — it only ever needed WP16, now `COMPLETE`, so
   it's `READY`. **WP19** (live deployment) is now down to a single remaining blocker, WP17.
+
+**WP17** (branch `wp17-react-dashboard`, merged to `main`) — `COMPLETE`, 2026-12-19:
+- Added `quant/monitoring/src/quant_monitoring/web/` (`design.md` §1: "React/TS/Vite/
+  Tailwind dashboard, separate npm project") with its own `package.json`/`package-lock.json`,
+  not folded into the uv workspace. No `quant/` Python files touched. Also added one new,
+  additive `web` job to `.github/workflows/ci.yml` (the existing `test` job's steps are
+  unchanged) — a deliberate, user-confirmed scope decision, since `design.md` names no CI
+  wiring for this WP's own test layer and `CLAUDE.md` §1 doesn't list `ci.yml` as a WP17
+  cross-cutting file; without it, this WP's Vitest suite would never run anywhere but a
+  contributor's own machine.
+- Stack: Vite + React 19 + TypeScript 7 + Tailwind v4 (via `@tailwindcss/vite`, no
+  `tailwind.config.ts`/PostCSS needed at v4) + `oxlint` (the current `npm create vite`
+  template's default linter, in place of eslint) — matches `design.md` §1's naming, using
+  each tool's current major version rather than pinning to whatever was current when
+  `design.md` was written.
+- Four views in one SPA (`App.tsx` tab nav, no router — in-scope surface is small enough that
+  `design.md` §5's "positions, P&L, strategy/deployment status, alerts" list maps cleanly
+  onto `useState` tab state): **Strategies** (`GET /strategies`, each row expandable into its
+  `GET /strategies/{id}/metrics` P&L and `GET /strategies/{id}/positions`), **Positions**
+  (`GET /positions`, the strategy-vs-broker reconciliation view `design.md` §3.7 names),
+  **Orders** (`GET /orders`, `strategy_id`/`status` filters, nested fills), **Alerts**
+  (`GET /risk/events` — the only queryable alert/event data the read-only API exposes;
+  `alerting/`'s `AlertSink`s are a separate publish-side mechanism this WP never reads from).
+  No write path anywhere, consuming WP16's 6 routes exactly, nothing beyond them.
+- `types.ts`/`api.ts` mirror `routes.py`'s `*Out` pydantic models field-for-field; Decimal
+  columns arrive as JSON strings and are typed/displayed as `string`, never parsed to
+  `number` for display (no client-side float math on money fields, in spirit of `CLAUDE.md`
+  §2's Decimal rule even though it only binds Python modules by name) — `PositionsTable`
+  intentionally shows each strategy's position next to the broker row rather than summing
+  net quantities client-side for a derived mismatch flag, for the same reason.
+  `GET /strategies/{id}/metrics`'s 404 ("no live_evaluation_metrics row yet", per
+  `routes.py`) is treated as a legitimate empty state, not a fetch error.
+- `usePolling.ts`: a small shared hook (fetch immediately, refetch every 5s) used by every
+  view; callers memoize their fetcher with `useCallback(..., [relevantId])` so identity
+  change — not an explicit deps array on the hook itself — is what restarts a poll with a
+  fresh loading state. No `react-query` or router pulled in for four read-only polled views.
+- Dashboard testing picked up here per `design.md` §4: Vitest + React Testing Library,
+  mocking `global.fetch`, one file per component — 19 tests across 6 files, each covering
+  loading, error, empty, and populated-data states against the exact `*Out` JSON shapes
+  WP16's `test_routes.py` seeds. No Playwright/live-backend e2e layer — a scope call
+  confirmed with the user, given the dashboard only reads WP16's existing routes (no write
+  paths of its own to exercise end-to-end).
+- Dev-to-API wiring is a Vite dev-server proxy (`vite.config.ts`: `/api` →
+  `http://localhost:8000`, prefix stripped) — `quant_monitoring.api.main` (WP16, frozen) was
+  not touched; no CORS middleware was added there.
+- **Verification**: `npm run lint` (oxlint) clean; `npm run test -- --run` — 19/19 passed;
+  `npm run build` (`tsc -b && vite build`) clean, production bundle built. Manual smoke
+  check: brought up `docker compose up -d postgres`, applied migrations, ran the real
+  installed `quant-api` console script and `npm run dev` side by side, confirmed the dev
+  proxy round-trips real API responses (empty-state and seeded-row cases, verified via
+  `curl` through `localhost:5173/api/...`) — seeded rows were removed from the dev `quant`
+  database afterward, both server processes stopped. Workspace-wide regression (no Python
+  files were touched by this WP, confirmed unaffected): `ruff check .` clean; `mypy quant`
+  (strict) clean, 45 source files; `pytest` — **211 passed**, same count as WP16's last
+  recorded run.
+- No `main` changes landed between branching and merging this WP (`main` was still at
+  `5142aaf`, the WP16-completion commit, throughout) — merged via fast-forward, no rebase
+  needed. Both CI jobs (`test`, new `web`) expected green on `main`; `web` job added via this
+  same PR so it runs on its own first push.
+- **Unblocks**: **WP19** (live deployment) — its last remaining blocker was WP17; all six of
+  WP13/WP14/WP15/WP16/WP17/WP18 are now `COMPLETE`, so WP19 is `READY`. **WP20** (scale-out)
+  still also needs WP19, so it stays `BLOCKED` on that alone.
 
 All other WPs not listed above: **NOT STARTED**.
