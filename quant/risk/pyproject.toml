@@ -4,7 +4,11 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "quant-common",
+    "click>=8.1",
 ]
+
+[project.scripts]
+quant-control = "quant_risk.control:main"
 
 [tool.uv.sources]
 quant-common = { workspace = true }

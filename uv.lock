@@ -3444,11 +3444,15 @@ name = "quant-risk"
 version = "0.1.0"
 source = { editable = "quant/risk" }
 dependencies = [
+    { name = "click" },
     { name = "quant-common" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "quant-common", editable = "quant/common" }]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "quant-common", editable = "quant/common" },
+]
 
 [[package]]
 name = "quant-strategy"
