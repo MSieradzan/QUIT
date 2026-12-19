@@ -58,7 +58,10 @@ merged to `main` — **WP16 is now `READY`** (it needed WP12 + WP21, both now `C
 `main`, along with the minimal reconnect-on-disconnect and duplicate-fill-dedup logic the
 suite exercises in `brokers/ibkr.py`/`order_engine.py` — see its `§4` entry below for why
 that went beyond "tests only." It has no solo dependents — **WP19** still also needs
-WP16/WP17/WP18, so it stays `BLOCKED` on those three.
+WP16/WP17/WP18, so it stays `BLOCKED` on those three. **WP18 is now `COMPLETE`**:
+`quant_risk.control`'s `quant-control halt`/`resume` CLI (design.md §3.8) is merged to
+`main` — it has no solo dependents either; **WP19** still also needs WP16 and WP17, so it
+stays `BLOCKED` on those two.
 
 ---
 
@@ -84,8 +87,8 @@ WP16/WP17/WP18, so it stays `BLOCKED` on those three.
 | WP15 — Broker fault-tolerance suite | COMPLETE | `wp15-broker-fault-tolerance` (merged) | WP13, WP14 | none |
 | WP16 — FastAPI backend | READY | — | WP12, WP21 | none — WP12 and WP21 are both `COMPLETE` |
 | WP17 — React/TS dashboard | BLOCKED | — | WP16 | waiting on WP16 |
-| WP18 — Emergency controls | READY | — | WP10, WP13 | none — WP10 and WP13 are both `COMPLETE` |
-| WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on WP16, WP17, WP18 |
+| WP18 — Emergency controls | COMPLETE | `wp18-emergency-controls` (merged) | WP10, WP13 | none |
+| WP19 — Live deployment | BLOCKED | — | WP13, WP14, WP15, WP16, WP17, WP18 | waiting on WP16, WP17 |
 | WP20 — Scale-out | BLOCKED | — | WP17, WP19 | waiting on WP17, WP19 |
 | WP21 — Reporting/artifacts | COMPLETE | `wp21-reporting-artifacts` (merged) | WP0, WP6 | none |
 
@@ -273,10 +276,10 @@ here is ambiguous.
 - Dashboard testing (Vitest/Playwright or similar) picked up here — explicitly out of scope
   for the rest of this spec (§4).
 
-**WP18 — Emergency controls** (§3.8)
-- `quant control halt --reason "..."` / `quant control resume` CLI exactly per §3.8 —
-  writes/clears a `risk_events` row, scope=global, reason=manual.
-- No dashboard write route added anywhere to accomplish this (§3.7's boundary holds).
+**WP18 — Emergency controls** (§3.8) — checked off, see §4 below
+- [x] `quant-control halt --reason "..."` / `quant-control resume` CLI per §3.8 — writes/
+  clears `risk_events` row(s), scope=global, action=halt_new_orders.
+- [x] No dashboard write route added anywhere to accomplish this (§3.7's boundary holds).
 
 **WP19 — Live deployment** (`plan.md` task 4.7)
 - Small live deployment, explicit approval via `strategies.approved_hash`/`git_sha` gating
@@ -1354,5 +1357,70 @@ here is ambiguous.
   pytest) re-run on `main` after the merge — all clean, same 191 passed/0 skipped.
 - **Unblocks**: no WP depends on WP15 alone — **WP19** (live deployment) also still needs
   WP16, WP17 and WP18, so it stays `BLOCKED` on those three.
+
+**WP18** (branch `wp18-emergency-controls`, merged to `main`) — `COMPLETE`, 2026-12-19:
+- Added `quant/risk/src/quant_risk/control.py` and `quant/risk/tests/test_control.py` only,
+  plus `quant/risk/pyproject.toml` gaining `click>=8.1` as a dependency and a
+  `[project.scripts] quant-control = "quant_risk.control:main"` entry (and the resulting
+  `uv.lock` update) — the cross-cutting files this WP's dependency change actually touches,
+  per `CLAUDE.md` §1. No other module's files touched; `quant_risk/engine.py`,
+  `quant_execution/`, and `quant_monitoring/` are untouched.
+- **Module placement, resolved with the user before implementation**: `design.md` §1's file
+  tree never lists a module for `quant control halt`/`resume` at all — a real gap, not a
+  decision to override. Placed in `quant_risk` (not `quant_execution`, despite `loop.py`'s own
+  tree comment "also halt/resume", and not a new top-level module) because `quant_risk/
+  engine.py` already owns the `risk_events`/`is_halted()` semantics this CLI only ever
+  writes/clears rows for, and already depended on nothing but `quant-common` — this is the
+  first WP to add `click` to `quant_risk`, mirroring `quant_monitoring/cli.py`'s shape exactly
+  (own `--database-url` option via `envvar="DATABASE_URL"`, own connection per invocation,
+  `click.group()` named `main`). Not folded into a unified `quant` dispatcher spanning other
+  WPs' commands — `quant_monitoring/cli.py` had already explicitly scoped that decision out as
+  not its WP's to make, and it isn't this WP's either; `quant-control` is its own standalone
+  console script, parallel to `quant-monitor`.
+- `control.py`: `halt(conn, reason) -> tuple[str, bool]` — inserts a `risk_events` row
+  (`scope="global"`, `action="halt_new_orders"`, `cleared_at=None`) unless one is already open,
+  in which case it's a no-op returning the existing row's id and `inserted=False` — the same
+  idempotency `Risk.check()`'s own automatic-breach path already has, applied here to the
+  manual path too (not re-litigated as a new assumption, just extended consistently).
+  `resume(conn) -> int` clears `cleared_at` on **every** currently-open `scope="global"` row,
+  not just one. **Resolved reading of design.md's literal "sets cleared_at on that row"**
+  (singular): since `Risk.is_halted()` treats any open global row as a halt regardless of
+  `reason`, an automatic drawdown-breach row and a manual-halt row can be open at the same
+  time, and clearing only one would leave the system still halted — documented in the module
+  docstring as the resolved reading, same pattern prior WPs used for their own open points.
+- CLI: `@click.group() def main()` with `halt --reason TEXT --database-url` and
+  `resume --database-url` subcommands, each echoing the outcome (`"halted: opened risk_events
+  row <id>"` / `"already halted: risk_events row <id> is still open"` /
+  `"resumed: cleared N risk_events row(s)"` / `"not halted: nothing to clear"`).
+- `test_control.py`: against the real `pg_conn` transactional fixture (writes/clears real
+  `risk_events` rows, same justification `test_engine.py` already uses) — `halt` inserts the
+  expected row; `halt` called twice is idempotent (same id, no second row); `resume` clears an
+  open manual-halt row and returns `1`; `resume` with nothing open returns `0`; `resume`
+  clears two simultaneously-open rows (one `reason="manual"`, one `reason="drawdown_breach"`)
+  in one call, returning `2`. **Verified by test, not by inspection** (the precedent WP10/WP11
+  set for "shared mechanism" claims): a real `quant_risk.engine.Risk` instance's
+  `is_halted()` flips `True` after `halt()` and back to `False` after `resume()`, proving the
+  CLI and the engine really do share one mechanism rather than two similar-looking ones. Both
+  Click subcommands are additionally exercised end-to-end via `click.testing.CliRunner`, with
+  `create_engine` monkeypatched to hand back the test's own `pg_conn` — identical pattern to
+  `quant_monitoring/tests/test_cli.py`'s `_FakeEngine`/`_FakeConnCtx`.
+- **Manual sanity check** (`CLAUDE.md`'s UI/CLI-testing expectation, applied to a terminal
+  tool, same as WP12's precedent): with a real local Postgres up (`docker compose up -d
+  postgres`, `alembic upgrade head` against both `DATABASE_URL`/`TEST_DATABASE_URL`), ran the
+  real installed `quant-control` console script against the dev DB: `halt --reason "sanity
+  check"` opened a row; a second `halt` call reported "already halted" against the same row
+  id, not a new one; `resume` cleared it and reported `cleared 1`; a second `resume` call
+  reported "not halted: nothing to clear". Sanity-check row removed from the dev DB afterward;
+  no `pg_conn`-fixture test was affected.
+- `uv sync --all-packages`: clean, `quant-risk` resolved with its one new dependency (via
+  `py -3.13 -m uv`, the established `uv`-not-on-`PATH` workaround every prior WP this session
+  noted). `ruff check .`: clean, no findings. `mypy quant` (strict): clean, 43 source files.
+  `uv run pytest`: **201 passed, 0 skipped** (a live Postgres container from this session was
+  up and migrated) — 10 of the 201 are this WP's new tests (191 baseline carried over from
+  WP15's last recorded run, unchanged).
+- `main` had not moved since the worktree was branched (`09e145a`, verified via `git
+  rev-parse`/`git log`), so no rebase was needed; merged via fast-forward.
+- **Unblocks**: no WP depends on WP18 alone — **WP19** (live deployment) also still needs
+  WP16 and WP17, so it stays `BLOCKED` on those two (down from three, now that WP18 is done).
 
 All other WPs not listed above: **NOT STARTED**.
